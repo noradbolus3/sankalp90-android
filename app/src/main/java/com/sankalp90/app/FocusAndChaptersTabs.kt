@@ -44,6 +44,12 @@ fun FocusAndPacerTab(
     exam: ExamType,
     todaySlots: Int,
     dailyGoalSlots: Int,
+    todayQueue: List<DailyMissionSlot>,
+    backlogCount: Int,
+    onOpenMissionPlanner: () -> Unit,
+    onImportBacklog: () -> Unit,
+    onDismissBacklog: () -> Unit,
+    onLaunchQueuedSlot: (DailyMissionSlot) -> Unit,
     remainingSec: Long,
     totalSec: Long,
     stealthClock: String,
@@ -78,6 +84,7 @@ fun FocusAndPacerTab(
     val doneAttempts by QuestionPacerEngine.completedAttempts.collectAsState()
 
     val benchmarkSec = exam.targetSecFor(activeSubject)
+    val isTimerBusy = isRunning || isPaused || isBreak
 
     Column(
         modifier = Modifier
@@ -86,6 +93,19 @@ fun FocusAndPacerTab(
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // Student-Built Daily Target & Smart Slot Queue Card
+        DailyMissionQueueCard(
+            exam = exam,
+            todayQueue = todayQueue,
+            backlogCount = backlogCount,
+            dailyGoalSlots = dailyGoalSlots,
+            isTimerBusy = isTimerBusy,
+            onOpenPlanner = onOpenMissionPlanner,
+            onImportBacklog = onImportBacklog,
+            onDismissBacklog = onDismissBacklog,
+            onLaunchQueuedSlot = onLaunchQueuedSlot
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -129,7 +149,7 @@ fun FocusAndPacerTab(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(188.dp)
+                    .size(186.dp)
                     .clip(CircleShape)
                     .clickable { onOpenFlipClock() }
                     .padding(6.dp)
@@ -178,7 +198,7 @@ fun FocusAndPacerTab(
 
             Spacer(Modifier.height(14.dp))
 
-            if (!isRunning && !isPaused && !isBreak) {
+            if (!isTimerBusy) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -207,15 +227,15 @@ fun FocusAndPacerTab(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(ProTheme.CardElevated)
-                        .border(1.dp, ProTheme.SubtleBorder, RoundedCornerShape(12.dp))
-                        .clickable { onPickChapterClick() }
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text("TARGET CHAPTER", color = ProTheme.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        Text(
+.border(1.dp, ProTheme.SubtleBorder, RoundedCornerShape(12.dp))
+.clickable { onPickChapterClick() }
+.padding(horizontal = 14.dp, vertical = 11.dp),
+horizontalArrangement = Arrangement.SpaceBetween,
+verticalAlignment = Alignment.CenterVertically
+) {
+Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+Text("TARGET CHAPTER", color = ProTheme.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+Text(
 text = selectedChapter?.chapter ?: "Tap to choose chapter",
 color = ProTheme.TextPrimary,
 fontSize = 13.sp,
@@ -303,6 +323,10 @@ Toast.makeText(context, "Select a chapter first!", Toast.LENGTH_SHORT).show()
 } else {
 val fromQ = fromQInput.toIntOrNull() ?: 1
 val toQ = toQInput.toIntOrNull() ?: 45
+// Match queued slot automatically if student picked same chapter + stage
+val matchingQueueSlot = todayQueue.firstOrNull {
+!it.completed && it.chapterId == chap.id && it.stage == selectedStage
+}
 ContextCompat.startForegroundService(
 context,
 Intent(context, TimerForegroundService::class.java).apply {
@@ -311,6 +335,7 @@ putExtra("subject", activeSubject)
 putExtra("chapter_id", chap.id)
 putExtra("chapter_name", chap.chapter)
 putExtra("stage_index", selectedStage.index)
+putExtra("mission_slot_id", matchingQueueSlot?.id)
 putExtra("goal", "[${selectedStage.shortLabel}] ${chap.chapter}")
 putExtra("enable_pacer", selectedStage.isQuestionMode)
 putExtra("book_ex", bookExInput.trim())
@@ -336,7 +361,6 @@ maxLines = 1
 )
 }
 } else {
-// FIXED: Live Question Pacer Card (Zero Line-Wrapping on Q.No, Timer Badge & Action Buttons!)
 if (pacerActive && !isBreak) {
 val isSlow = qSec > targetQSec
 Column(
@@ -409,7 +433,6 @@ modifier = Modifier
 }
 }
 }
-// Single-Line Crisp Thumb Buttons (No ugly 2-line wrapping!)
 Row(
 modifier = Modifier.fillMaxWidth(),
 horizontalArrangement = Arrangement.spacedBy(10.dp)

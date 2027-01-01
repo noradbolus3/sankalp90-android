@@ -47,10 +47,11 @@ class TimerForegroundService : Service() {
         val currentStage = MutableStateFlow(ChapterStage.THEORY)
         val currentGoal = MutableStateFlow("")
         val activeChapterId = MutableStateFlow<String?>(null)
+        val activeMissionSlotId = MutableStateFlow<String?>(null)
         val awaitingRecallDialog = MutableStateFlow(false)
 
         fun triggerMilestoneNotification(context: Context, slots: Int) {
-            val storage = Storage(context)
+            val storage = Storage(context).also { it.bindContext(context) }
             val exam = storage.selectedExam
             val lang = storage.selectedLanguage
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -87,6 +88,7 @@ class TimerForegroundService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var tickerJob: Job? = null
+    private var pauseWatchdogJob: Job? = null
     private var targetEndElapsedMs: Long = 0L
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -96,6 +98,7 @@ class TimerForegroundService : Service() {
         createChannels()
         when (intent?.action) {
             ACTION_START_STUDY -> {
+                pauseWatchdogJob?.cancel()
                 val subj = intent.getStringExtra("subject") ?: "Core"
                 val chap = intent.getStringExtra("chapter_name") ?: "Study Block"
                 val stageIdx = intent.getIntExtra("stage_index", 0)
@@ -107,6 +110,7 @@ class TimerForegroundService : Service() {
                 currentStage.value = stage
                 currentGoal.value = goal
                 activeChapterId.value = intent.getStringExtra("chapter_id")
+                activeMissionSlotId.value = intent.getStringExtra("mission_slot_id")
 
                 isBreakMode.value = false
                 isPaused.value = false
@@ -117,7 +121,7 @@ class TimerForegroundService : Service() {
                 val enablePacer = intent.getBooleanExtra("enable_pacer", false)
                 if (enablePacer) {
                     QuestionPacerEngine.startSession(
-                        sourceEx = intent.getStringExtra("book_ex") ?: "Exercise",
+                        sourceEx = intent.getStringExtra("book_ex") ?: "Exercise 1",
                         fromQ = intent.getIntExtra("from_q", 1),
                         toQ = intent.getIntExtra("to_q", 45),
                         benchmarkSec = intent.getIntExtra("benchmark_sec", 60)
@@ -137,12 +141,14 @@ class TimerForegroundService : Service() {
                 if (!isBreakMode.value) {
                     TelemetryEngine.onSlotPaused()
                     QuestionPacerEngine.onTimerPaused()
+                    startLongPauseNudgeWatchdog()
                 }
                 val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                 nm.notify(101, buildOngoingNotification("Paused • ${currentChapterName.value}", remainingSeconds.value))
             }
 
             ACTION_RESUME -> {
+                pauseWatchdogJob?.cancel()
                 isPaused.value = false
                 if (!isBreakMode.value) {
                     TelemetryEngine.onSlotResumed()
@@ -153,6 +159,7 @@ class TimerForegroundService : Service() {
             }
 
             ACTION_START_BREAK -> {
+                pauseWatchdogJob?.cancel()
                 QuestionPacerEngine.stopAndReset()
                 isBreakMode.value = true
                 isPaused.value = false
@@ -161,12 +168,14 @@ class TimerForegroundService : Service() {
             }
 
             ACTION_SKIP_BREAK, ACTION_STOP -> {
+                pauseWatchdogJob?.cancel()
                 tickerJob?.cancel()
                 releaseWakeLock()
                 QuestionPacerEngine.stopAndReset()
                 isRunning.value = false
                 isPaused.value = false
                 isBreakMode.value = false
+                activeMissionSlotId.value = null
                 totalSeconds.value = STUDY_DURATION_SEC
                 remainingSeconds.value = STUDY_DURATION_SEC
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -174,6 +183,26 @@ class TimerForegroundService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    // Fires a crisp Zomato-style Long-Pause Nudge if student leaves timer paused for 12 minutes!
+    private fun startLongPauseNudgeWatchdog() {
+        pauseWatchdogJob?.cancel()
+        pauseWatchdogJob = serviceScope.launch {
+            delay(12 * 60 * 1000L)
+            if (isPaused.value && !isBreakMode.value) {
+                val st = Storage(this@TimerForegroundService).also { it.bindContext(this@TimerForegroundService) }
+                SmartNudgeEngine.fireSmartNudge(
+                    context = this@TimerForegroundService,
+                    trigger = NudgeTrigger.LONG_PAUSE,
+                    storage = st,
+                    activeChapter = currentChapterName.value,
+                    activeSubject = currentSubject.value,
+                    minsLeftInSlot = (remainingSeconds.value / 60L).coerceAtLeast(1L),
+                    forceImmediate = true
+                )
+            }
+        }
     }
 
     private fun startAccurateCountdown(durationSec: Long, label: String) {
@@ -190,44 +219,50 @@ class TimerForegroundService : Service() {
             while (true) {
                 stealthRealClock.value = TelemetryEngine.currentStealthTime()
                 if (!isBreakMode.value) {
-                    QuestionPacerEngine.onTick()
-                }
-
-                val leftMs = targetEndElapsedMs - SystemClock.elapsedRealtime()
-                if (leftMs <= 0L) {
-                    remainingSeconds.value = 0L
-                    break
-                }
-                val sec = (leftMs + 999L) / 1000L
-                if (sec != remainingSeconds.value) {
-                    remainingSeconds.value = sec
-                    if (lastNotifiedSec - sec >= 5L) {
-                        lastNotifiedSec = sec
-                        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                        nm.notify(101, buildOngoingNotification(label, sec))
-                    }
-                }
-                delay(250L)
-            }
-
-            isRunning.value = false
-            isPaused.value = false
-            releaseWakeLock()
-            if (!isBreakMode.value) {
-                QuestionPacerEngine.onTimerPaused()
-                awaitingRecallDialog.value = true
-            } else {
-                isBreakMode.value = false
-                totalSeconds.value = STUDY_DURATION_SEC
-                remainingSeconds.value = STUDY_DURATION_SEC
-            }
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-        }
-    }
-
-    private fun acquireWakeLock(durationSec: Long) {
-        releaseWakeLock()
+QuestionPacerEngine.onTick()
+}
+val leftMs = targetEndElapsedMs - SystemClock.elapsedRealtime()
+if (leftMs <= 0L) {
+remainingSeconds.value = 0L
+break
+}
+val sec = (leftMs + 999L) / 1000L
+if (sec != remainingSeconds.value) {
+remainingSeconds.value = sec
+if (lastNotifiedSec - sec >= 5L) {
+lastNotifiedSec = sec
+val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+nm.notify(101, buildOngoingNotification(label, sec))
+}
+}
+delay(250L)
+}
+isRunning.value = false
+isPaused.value = false
+releaseWakeLock()
+if (!isBreakMode.value) {
+QuestionPacerEngine.onTimerPaused()
+awaitingRecallDialog.value = true
+} else {
+isBreakMode.value = false
+totalSeconds.value = STUDY_DURATION_SEC
+remainingSeconds.value = STUDY_DURATION_SEC
+// Recovery break ended! Nudge next Daily Target or Theory->PYQ Stage-Gap
+val st = Storage(this@TimerForegroundService).also { it.bindContext(this@TimerForegroundService) }
+val hasQueued = st.getTodayMissionQueue(st.selectedExam).any { !it.completed }
+SmartNudgeEngine.fireSmartNudge(
+context = this@TimerForegroundService,
+trigger = if (hasQueued) NudgeTrigger.DAILY_TARGET_IDLE else NudgeTrigger.STAGE_GAP_PENDING,
+storage = st,
+forceImmediate = true
+)
+}
+stopForeground(STOP_FOREGROUND_REMOVE)
+stopSelf()
+}
+}
+private fun acquireWakeLock(durationSec: Long) {
+releaseWakeLock()
 val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
 wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Sankalp90::FlagshipWakeLock").apply {
 acquire((durationSec + 60L) * 1000L)
@@ -268,6 +303,7 @@ lockscreenVisibility = Notification.VISIBILITY_PUBLIC
 )
 }
 override fun onDestroy() {
+pauseWatchdogJob?.cancel()
 tickerJob?.cancel()
 releaseWakeLock()
 serviceScope.cancel()

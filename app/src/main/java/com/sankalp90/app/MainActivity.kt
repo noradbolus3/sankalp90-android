@@ -47,6 +47,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
@@ -59,7 +60,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        storage = Storage(this)
+        storage = Storage(this).also { it.bindContext(this) }
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -88,19 +89,35 @@ class MainActivity : ComponentActivity() {
                     surface = ProTheme.CardSurface
                 )
             ) {
-                Sankalp90V5Shell(storage = storage)
+                Sankalp90V6Shell(storage = storage)
             }
         }
     }
 
     override fun onStop() {
         super.onStop()
-        val studying = (TimerForegroundService.isRunning.value || TimerForegroundService.isPaused.value) &&
+        val isActiveRunning = TimerForegroundService.isRunning.value && !TimerForegroundService.isBreakMode.value
+        val isStudying = (TimerForegroundService.isRunning.value || TimerForegroundService.isPaused.value) &&
             !TimerForegroundService.isBreakMode.value
-        if (studying) {
+
+        if (isStudying) {
             TelemetryEngine.onUserLeftApp()
-            if (TimerForegroundService.isRunning.value && storage.strictMode) {
-                backgroundTimestamp = System.currentTimeMillis()
+            val wasScreenLocked = !(getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
+            if (isActiveRunning) {
+                // Fire live non-repeating Zomato/Blinkit nudge tailored to Screen-Lock vs App-Switch!
+                val minsLeft = (TimerForegroundService.remainingSeconds.value / 60L).coerceAtLeast(1L)
+                SmartNudgeEngine.fireSmartNudge(
+                    context = this,
+                    trigger = if (wasScreenLocked) NudgeTrigger.SCREEN_LOCK_MID_SLOT else NudgeTrigger.APP_SWITCH_MID_SLOT,
+                    storage = storage,
+                    activeChapter = TimerForegroundService.currentChapterName.value,
+                    activeSubject = TimerForegroundService.currentSubject.value,
+                    activeStageLabel = TimerForegroundService.currentStage.value.shortLabel,
+                    minsLeftInSlot = minsLeft
+                )
+                if (!wasScreenLocked && storage.strictMode) {
+                    backgroundTimestamp = System.currentTimeMillis()
+                }
             }
         }
     }
@@ -117,7 +134,7 @@ class MainActivity : ComponentActivity() {
                 })
                 Toast.makeText(
                     this,
-                    "Strict Mode Penalty: Outside app >30s. 90-min slot reset!",
+                    "Strict Mode Penalty: Switched apps >30s. 90-min slot reset!",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -131,7 +148,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun Sankalp90V5Shell(storage: Storage) {
+fun Sankalp90V6Shell(storage: Storage) {
     val context = LocalContext.current
     val activity = context as? Activity
     val view = LocalView.current
@@ -148,6 +165,9 @@ fun Sankalp90V5Shell(storage: Storage) {
     var soundMode by remember { mutableStateOf(AmbientSoundEngine.currentMode) }
 
     var chapters by remember(exam) { mutableStateOf(storage.getChapters(exam)) }
+    var todayQueue by remember(exam) { mutableStateOf(DailyMissionManager.getTodayQueue(context, exam)) }
+    var backlogList by remember(exam) { mutableStateOf(DailyMissionManager.getUnfinishedBacklog(context, exam)) }
+
     val subjects = remember(exam) { exam.chaptersBySubject.keys.toList() }
     var activeSubject by remember(exam) { mutableStateOf(subjects.firstOrNull() ?: "Core") }
 
@@ -165,11 +185,13 @@ fun Sankalp90V5Shell(storage: Storage) {
 
     var recallInput by remember { mutableStateOf("") }
     var markStageCompleteCheck by remember { mutableStateOf(true) }
+    var carryLeftoverQsCheck by remember { mutableStateOf(true) }
     var activeXRayModal by remember { mutableStateOf<SessionAuditReport?>(null) }
 
     var daysLeft by remember { mutableLongStateOf(storage.daysUntilExam()) }
     var dateText by remember { mutableStateOf(storage.examTargetDate) }
 
+    var showMissionBuilder by remember { mutableStateOf(false) }
     var showExamSheet by remember { mutableStateOf(false) }
     var showChapterPicker by remember { mutableStateOf(false) }
     var showDateDialog by remember { mutableStateOf(false) }
@@ -183,69 +205,65 @@ fun Sankalp90V5Shell(storage: Storage) {
     val remainingSec by TimerForegroundService.remainingSeconds.collectAsState()
     val totalSec by TimerForegroundService.totalSeconds.collectAsState()
     val stealthClock by TimerForegroundService.stealthRealClock.collectAsState()
-
-    // Idle live clock: refreshes real wall-clock every 20s so timer circle never looks frozen
-    var idleStealthClock by remember { mutableStateOf(TelemetryEngine.currentStealthTime()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            idleStealthClock = TelemetryEngine.currentStealthTime()
-            kotlinx.coroutines.delay(20_000L)
-        }
-    }
     val isRunning by TimerForegroundService.isRunning.collectAsState()
     val isPaused by TimerForegroundService.isPaused.collectAsState()
     val isBreak by TimerForegroundService.isBreakMode.collectAsState()
     val awaitingRecall by TimerForegroundService.awaitingRecallDialog.collectAsState()
-    val displayStealthClock = if (!isRunning && !isPaused && !isBreak) idleStealthClock else stealthClock
+
+    // Keeps Stealth Real-Time Clock synced live even while timer is idle!
+    LaunchedEffect(isRunning) {
+        while (!isRunning) {
+            TimerForegroundService.stealthRealClock.value = TelemetryEngine.currentStealthTime()
+            delay(15_000L)
+        }
+    }
 
     LaunchedEffect(amoledFlipMode) {
         val window = activity?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, view)
         if (amoledFlipMode) {
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
-        } else {
-            controller.show(WindowInsetsCompat.Type.systemBars())
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
-    }
-
-    LaunchedEffect(awaitingRecall) {
-        if (awaitingRecall && amoledFlipMode) amoledFlipMode = false
-    }
-
-    if (amoledFlipMode) {
-        BackHandler { amoledFlipMode = false }
-        AmoledFlipClockOverlay(
-            exam = exam,
-            remainingSec = remainingSec,
-            stealthClockText = displayStealthClock,
-            todaySlots = todaySlots,
-            isRunning = isRunning,
-            isPaused = isPaused,
-            isBreak = isBreak,
-            goalText = TimerForegroundService.currentGoal.value.ifBlank {
-                selectedChapter?.chapter ?: "90-Min Deep Work"
-            },
-            onTogglePause = {
-                if (isRunning || isPaused) {
-                    val act = if (isPaused) TimerForegroundService.ACTION_RESUME else TimerForegroundService.ACTION_PAUSE
-                    ContextCompat.startForegroundService(
-                        context,
-                        Intent(context, TimerForegroundService::class.java).apply { action = act }
-                    )
-                }
-            },
-            onRotateToggle = {
-                val isLand = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                activity?.requestedOrientation = if (isLand) {
-                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                } else {
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                }
-            },
+controller.hide(WindowInsetsCompat.Type.systemBars())
+controller.systemBarsBehavior =
+WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+} else {
+controller.show(WindowInsetsCompat.Type.systemBars())
+activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+}
+}
+LaunchedEffect(awaitingRecall) {
+if (awaitingRecall && amoledFlipMode) amoledFlipMode = false
+}
+if (amoledFlipMode) {
+BackHandler { amoledFlipMode = false }
+AmoledFlipClockOverlay(
+exam = exam,
+remainingSec = remainingSec,
+stealthClockText = stealthClock,
+todaySlots = todaySlots,
+isRunning = isRunning,
+isPaused = isPaused,
+isBreak = isBreak,
+goalText = TimerForegroundService.currentGoal.value.ifBlank {
+selectedChapter?.chapter ?: "90-Min Deep Work"
+},
+onTogglePause = {
+if (isRunning || isPaused) {
+val act = if (isPaused) TimerForegroundService.ACTION_RESUME else TimerForegroundService.ACTION_PAUSE
+ContextCompat.startForegroundService(
+context,
+Intent(context, TimerForegroundService::class.java).apply { action = act }
+)
+}
+},
+onRotateToggle = {
+val isLand = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+activity?.requestedOrientation = if (isLand) {
+ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+} else {
+ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+}
+},
 onClose = { amoledFlipMode = false }
 )
 return
@@ -265,7 +283,6 @@ modifier = Modifier
 horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
 ) {
-// Left side gets weight(1f) so right-side D-120 & Settings NEVER get pushed or wrapped!
 Row(
 modifier = Modifier.weight(1f).padding(end = 8.dp),
 verticalAlignment = Alignment.CenterVertically,
@@ -309,7 +326,6 @@ modifier = Modifier.size(15.dp)
 )
 }
 }
-// Right side: Fixed non-wrapping D-120 Badge + Settings Gear Button
 Row(
 verticalAlignment = Alignment.CenterVertically,
 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -382,9 +398,45 @@ when (currentTab) {
 exam = exam,
 todaySlots = todaySlots,
 dailyGoalSlots = dailyGoalSlots,
+todayQueue = todayQueue,
+backlogCount = backlogList.size,
+onOpenMissionPlanner = { showMissionBuilder = true },
+onImportBacklog = {
+todayQueue = DailyMissionManager.importBacklogToToday(context, exam)
+backlogList = DailyMissionManager.getUnfinishedBacklog(context, exam)
+},
+onDismissBacklog = {
+DailyMissionManager.dismissBacklog(context, exam)
+backlogList = emptyList()
+},
+onLaunchQueuedSlot = { slot ->
+activeSubject = slot.subject
+selectedChapter = chapters.firstOrNull { it.id == slot.chapterId } ?: selectedChapter
+selectedStage = slot.stage
+bookExInput = slot.bookEx
+fromQInput = slot.fromQ.toString()
+toQInput = slot.toQ.toString()
+ContextCompat.startForegroundService(
+context,
+Intent(context, TimerForegroundService::class.java).apply {
+action = TimerForegroundService.ACTION_START_STUDY
+putExtra("subject", slot.subject)
+putExtra("chapter_id", slot.chapterId)
+putExtra("chapter_name", slot.chapterName)
+putExtra("stage_index", slot.stage.index)
+putExtra("mission_slot_id", slot.id)
+putExtra("goal", "[${slot.stage.shortLabel}] ${slot.chapterName}")
+putExtra("enable_pacer", slot.stage.isQuestionMode)
+putExtra("book_ex", slot.bookEx)
+putExtra("from_q", slot.fromQ)
+putExtra("to_q", slot.toQ)
+putExtra("benchmark_sec", exam.targetSecFor(slot.subject))
+}
+)
+},
 remainingSec = remainingSec,
 totalSec = totalSec,
-stealthClock = displayStealthClock,
+stealthClock = stealthClock,
 isRunning = isRunning,
 isPaused = isPaused,
 isBreak = isBreak,
@@ -449,6 +501,40 @@ onInspectAudit = { activeXRayModal = it }
 }
 }
 }
+// Student-Built Daily Target & Smart Slot Queue Builder Sheet
+if (showMissionBuilder) {
+DailyMissionBuilderDialog(
+exam = exam,
+chapters = chapters,
+todayQueue = todayQueue,
+dailyGoalSlots = dailyGoalSlots,
+onAddTarget = { subj, chapId, chapName, stage, count, exName, fq, tq ->
+todayQueue = DailyMissionManager.addTargetSlots(
+context = context,
+exam = exam,
+subject = subj,
+chapterId = chapId,
+chapterName = chapName,
+stage = stage,
+slotsCount = count,
+bookEx = exName,
+fromQ = fq,
+toQ = tq
+)
+},
+onMoveOrder = { slotId, up ->
+todayQueue = DailyMissionManager.moveSlotOrder(context, exam, slotId, up)
+},
+onSmartSort = {
+todayQueue = DailyMissionManager.applySmartCognitiveSort(context, exam)
+Toast.makeText(context, "Smart Cognitive Order Applied!", Toast.LENGTH_SHORT).show()
+},
+onRemoveSlot = { slotId ->
+todayQueue = DailyMissionManager.removeSlot(context, exam, slotId)
+},
+onDismiss = { showMissionBuilder = false }
+)
+}
 if (showChapterPicker) {
 AlertDialog(
 onDismissRequest = { showChapterPicker = false },
@@ -503,6 +589,8 @@ exam = item
 storage.selectedExam = item
 chapters = storage.getChapters(item)
 vaultItems = storage.getQuestionVault(item)
+todayQueue = DailyMissionManager.getTodayQueue(context, item)
+backlogList = DailyMissionManager.getUnfinishedBacklog(context, item)
 showExamSheet = false
 }
 .padding(12.dp),
@@ -551,7 +639,7 @@ Text("90$t", color = if (active) Color.Black else ProTheme.TextPrimary, fontWeig
 }
 }
 }
-Text("Alert Language", color = ProTheme.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+Text("Nudge & Coach Language", color = ProTheme.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
 AppLanguage.entries.forEach { lang ->
 val sel = lang == language
@@ -578,7 +666,7 @@ verticalAlignment = Alignment.CenterVertically
 ) {
 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
 Text("Strict 30s Anti-Cheat Lock", color = ProTheme.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-Text("Resets slot if outside app >30s", color = ProTheme.TextSecondary, fontSize = 11.sp)
+Text("Resets slot if switched to other app >30s", color = ProTheme.TextSecondary, fontSize = 11.sp)
 }
 Switch(
 checked = strictMode,
@@ -674,6 +762,9 @@ TextButton(onClick = { showAbortConfirm = false }) { Text("Keep Studying", color
 }
 if (awaitingRecall) {
 val attempts by QuestionPacerEngine.completedAttempts.collectAsState()
+val plannedEndQ by QuestionPacerEngine.endQuestionNo.collectAsState()
+val lastAttemptedQ = attempts.maxOfOrNull { it.questionNumber } ?: 0
+val hasLeftoverQs = attempts.isNotEmpty() && lastAttemptedQ in 1 until plannedEndQ
 val activeStage = TimerForegroundService.currentStage.value
 AlertDialog(
 onDismissRequest = {},
@@ -697,11 +788,26 @@ Text("Q.${att.questionNumber}", color = Color.White, fontSize = 11.sp, fontWeigh
 }
 }
 }
+if (hasLeftoverQs) {
+Row(verticalAlignment = Alignment.CenterVertically) {
+Checkbox(checked = carryLeftoverQsCheck, onCheckedChange = { carryLeftoverQsCheck = it })
+Text(
+text = "Queue leftover Q.${lastAttemptedQ + 1}–$plannedEndQ into Next Slot",
+color = ProTheme.WarningAmber,
+fontSize = 12.sp,
+fontWeight = FontWeight.Bold
+)
+}
+}
 Row(verticalAlignment = Alignment.CenterVertically) {
 Checkbox(checked = markStageCompleteCheck, onCheckedChange = { markStageCompleteCheck = it })
 Text("Mark ${activeStage.shortLabel} stage completed", color = ProTheme.TextPrimary, fontSize = 12.sp)
 }
-OutlinedTextField(value = recallInput, onValueChange = { recallInput = it }, placeholder = { Text("1-Line Active Recall Takeaway...") })
+OutlinedTextField(
+value = recallInput,
+onValueChange = { recallInput = it },
+placeholder = { Text("1-Line Active Recall Takeaway...") }
+)
 }
 },
 confirmButton = {
@@ -710,6 +816,7 @@ onClick = {
 val subj = TimerForegroundService.currentSubject.value
 val chapName = TimerForegroundService.currentChapterName.value
 val chapId = TimerForegroundService.activeChapterId.value ?: ""
+val missionSlotId = TimerForegroundService.activeMissionSlotId.value
 val pacerSummary = QuestionPacerEngine.buildSummary(exam.name, subj, chapId, chapName)
 val audit = TelemetryEngine.finalizeSlotAudit(
 slotNumber = todaySlots + 1,
@@ -736,11 +843,30 @@ qTotalSec = pacerSummary.totalQuestionSec,
 vaultItems = pacerSummary.vaultItemsToSave,
 markStageCompleted = markStageCompleteCheck
 )
+// Complete queued slot & auto-push leftover Q.43-60 if checked!
+if (!missionSlotId.isNullOrBlank()) {
+val (updatedQueue, spilloverSlot) = DailyMissionManager.completeQueuedSlotAndHandleSpillover(
+context = context,
+exam = exam,
+missionSlotId = missionSlotId,
+lastSolvedQuestionNo = lastAttemptedQ,
+autoCarryLeftoverQuestions = hasLeftoverQs && carryLeftoverQsCheck
+)
+todayQueue = updatedQueue
+if (spilloverSlot != null) {
+Toast.makeText(
+context,
+"Queued leftover Q.${spilloverSlot.fromQ}–${spilloverSlot.toQ} into next slot!",
+Toast.LENGTH_SHORT
+).show()
+}
+}
 todaySlots = savedSlots
 chapters = storage.getChapters(exam)
 vaultItems = storage.getQuestionVault(exam)
 auditReports = storage.getRecentAuditReports()
 recallInput = ""
+TimerForegroundService.activeMissionSlotId.value = null
 QuestionPacerEngine.stopAndReset()
 TimerForegroundService.awaitingRecallDialog.value = false
 TimerForegroundService.triggerMilestoneNotification(context, savedSlots)
@@ -754,7 +880,7 @@ action = TimerForegroundService.ACTION_START_BREAK
 },
 colors = ButtonDefaults.buttonColors(containerColor = exam.accentColor)
 ) {
-Text("View Unfiltered X-Ray Report", color = Color.Black, fontWeight = FontWeight.ExtraBold)
+Text("Open Performance X-Ray Receipt", color = Color.Black, fontWeight = FontWeight.ExtraBold)
 }
 }
 )

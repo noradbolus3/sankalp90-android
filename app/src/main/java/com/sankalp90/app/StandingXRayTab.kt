@@ -65,7 +65,6 @@ fun StandingAndXRayTab(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // FIXED: Left label gets weight(1f) & score badge has softWrap=false so 253/1000 NEVER splits!
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -223,11 +222,11 @@ fun StandingAndXRayTab(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Slot X-Ray Telemetry Reports (Tap to Open)", color = ProTheme.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("Session Telemetry Receipts (Tap to Open)", color = ProTheme.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
 
             if (audits.isEmpty()) {
                 Text(
-                    text = "Complete your first 90-minute slot to inspect wall-clock leakage, pause timestamps, app switches, and seriousness score.",
+                    text = "Complete your first 90-minute slot to unlock your Strava-style Focus X-Ray Receipt.",
                     color = ProTheme.TextMuted,
                     fontSize = 12.sp
                 )
@@ -248,7 +247,7 @@ horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
 ) {
 Text(
-text = "Slot #${rep.slotNumber} • ${rep.stageLabel} • ${rep.seriousnessScore}% Pure",
+text = "Slot #${rep.slotNumber} • ${rep.stageLabel} • ${rep.seriousnessScore}%",
 color = if (rep.seriousnessScore >= 80) ProTheme.SuccessGreen else ProTheme.WarningAmber,
 fontWeight = FontWeight.ExtraBold,
 fontSize = 12.sp,
@@ -264,9 +263,16 @@ maxLines = 1,
 softWrap = false
 )
 }
-Text(text = "${rep.subject}: ${rep.chapterName}", color = ProTheme.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
 Text(
-text = "Real Wall Time: ${TelemetryEngine.formatDuration(rep.totalElapsedWallSec)} • Pauses: ${rep.pauseCount} • Switches: ${rep.focusLostCount}",
+text = "${rep.subject} — ${rep.chapterName}",
+color = ProTheme.TextPrimary,
+fontWeight = FontWeight.Bold,
+fontSize = 13.sp,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
+)
+Text(
+text = "Wall: ${TelemetryEngine.formatDuration(rep.totalElapsedWallSec)} • Pauses: ${rep.pauseCount} • App Drift: ${rep.focusLostCount}",
 color = ProTheme.TextSecondary,
 fontSize = 11.sp
 )
@@ -294,6 +300,9 @@ modifier = Modifier
 )
 }
 }
+// ============================================================================
+// BIG-TECH PERFORMANCE RECEIPT CARD (Strava / Cred / Chess.com Aesthetic)
+// ============================================================================
 @Composable
 fun UnfilteredXRayReportDialog(
 report: SessionAuditReport,
@@ -301,75 +310,233 @@ accentColor: Color,
 onDismiss: () -> Unit
 ) {
 val leakedSec = (report.totalElapsedWallSec - report.pureStudySec).coerceAtLeast(0L)
+val oddRankCode = if (report.slotNumber % 2 == 1) "RANK 90${report.slotNumber}" else "SLOT #${report.slotNumber}"
+val cleanChap = report.chapterName.replace(Regex("^\\d+\\.\\s*"), "")
+val scoreColor = when {
+report.seriousnessScore >= 85 -> ProTheme.SuccessGreen
+report.seriousnessScore >= 65 -> ProTheme.WarningAmber
+else -> ProTheme.DangerRed
+}
 AlertDialog(
 onDismissRequest = onDismiss,
 containerColor = ProTheme.CardSurface,
 title = {
-Column {
-Text("UNFILTERED FOCUS X-RAY", color = accentColor, fontSize = 11.sp, fontWeight = FontWeight.Black)
+// Fixed Non-Scrolling Identity & Archetype Header (Never gets half-clipped while scrolling!)
+Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+Row(
+modifier = Modifier.fillMaxWidth(),
+horizontalArrangement = Arrangement.SpaceBetween,
+verticalAlignment = Alignment.CenterVertically
+) {
 Text(
-text = "Seriousness: ${report.seriousnessScore}%",
-color = if (report.seriousnessScore >= 82) ProTheme.SuccessGreen else ProTheme.WarningAmber,
-fontSize = 22.sp,
+text = "${report.subject.uppercase()} • $oddRankCode",
+color = accentColor,
+fontSize = 10.sp,
+fontWeight = FontWeight.Black,
+letterSpacing = 0.8.sp,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis,
+modifier = Modifier.weight(1f).padding(end = 6.dp)
+)
+Box(
+modifier = Modifier
+.clip(RoundedCornerShape(6.dp))
+.background(accentColor.copy(alpha = 0.18f))
+.padding(horizontal = 8.dp, vertical = 2.dp)
+) {
+Text(
+text = report.stageLabel.uppercase(),
+color = accentColor,
+fontSize = 10.sp,
+fontWeight = FontWeight.Black,
+softWrap = false
+)
+}
+}
+Text(
+text = cleanChap,
+color = ProTheme.TextPrimary,
+fontSize = 16.sp,
+fontWeight = FontWeight.ExtraBold,
+maxLines = 2,
+overflow = TextOverflow.Ellipsis
+)
+Row(
+modifier = Modifier
+.fillMaxWidth()
+.clip(RoundedCornerShape(12.dp))
+.background(ProTheme.CardElevated)
+.border(1.dp, scoreColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+.padding(horizontal = 12.dp, vertical = 9.dp),
+horizontalArrangement = Arrangement.SpaceBetween,
+verticalAlignment = Alignment.CenterVertically
+) {
+Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+Text(
+text = report.seriousnessVerdict,
+color = ProTheme.TextPrimary,
+fontSize = 12.sp,
 fontWeight = FontWeight.Black
 )
+Text(
+text = "${report.startWallClock} → ${report.endWallClock}  •  ${report.date}",
+color = ProTheme.TextMuted,
+fontSize = 10.sp
+)
+}
+Text(
+text = "${report.seriousnessScore}%",
+color = scoreColor,
+fontSize = 24.sp,
+fontWeight = FontWeight.Black,
+softWrap = false
+)
+}
 }
 },
 text = {
 Column(
-modifier = Modifier.verticalScroll(rememberScrollState()),
-verticalArrangement = Arrangement.spacedBy(8.dp)
-) {
-Text(report.seriousnessVerdict, color = ProTheme.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-Column(
 modifier = Modifier
-.fillMaxWidth()
-.clip(RoundedCornerShape(12.dp))
-.background(ProTheme.CardElevated)
-.padding(12.dp),
-verticalArrangement = Arrangement.spacedBy(4.dp)
+.heightIn(max = 310.dp)
+.verticalScroll(rememberScrollState()),
+verticalArrangement = Arrangement.spacedBy(10.dp)
 ) {
-Text("Clock: ${report.startWallClock} - ${report.endWallClock}", color = ProTheme.TextSecondary, fontSize = 12.sp)
-Text("90m Finished In: ${TelemetryEngine.formatDuration(report.totalElapsedWallSec)}", color = ProTheme.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-Text("Leaked Time: ${TelemetryEngine.formatDuration(leakedSec)}", color = if (leakedSec > 300) ProTheme.DangerRed else ProTheme.SuccessGreen, fontSize = 12.sp)
-Text("Pauses: ${report.pauseCount} (${TelemetryEngine.formatDuration(report.totalPauseSec)})", color = ProTheme.TextSecondary, fontSize = 12.sp)
-Text("App Switches: ${report.focusLostCount} (${TelemetryEngine.formatDuration(report.otherAppSec)})", color = ProTheme.TextSecondary, fontSize = 12.sp)
-Text("External Apps: ${report.topDistractingApps}", color = ProTheme.WarningAmber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-}
-if (report.questionsAttempted > 0) {
-Column(
-modifier = Modifier
-.fillMaxWidth()
-.clip(RoundedCornerShape(12.dp))
-.background(ProTheme.CardElevated)
-.padding(12.dp),
-verticalArrangement = Arrangement.spacedBy(3.dp)
-) {
-Text(
-text = "Questions: ${report.questionsCorrect}/${report.questionsAttempted} Correct • Avg ${report.avgQuestionSec}s/Q",
-color = accentColor,
-fontWeight = FontWeight.Bold,
-fontSize = 12.sp
+// 2x2 Big-Tech Bento Metrics Grid
+Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+BentoStatTile(
+label = "REAL WALL TIME",
+value = TelemetryEngine.formatDuration(report.totalElapsedWallSec),
+sub = "Target: 90m Pure",
+valueColor = ProTheme.TextPrimary,
+modifier = Modifier.weight(1f)
 )
-Text(
-text = "Vault: ${report.starredCount} Starred • ${report.doubtCount} Doubts",
-color = ProTheme.TextSecondary,
-fontSize = 11.sp
+BentoStatTile(
+label = "TIME LEAKED",
+value = TelemetryEngine.formatDuration(leakedSec),
+sub = "${report.pauseCount} Pause(s)",
+valueColor = if (leakedSec > 300) ProTheme.DangerRed else ProTheme.SuccessGreen,
+modifier = Modifier.weight(1f)
 )
 }
+Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+BentoStatTile(
+label = "ACTIVE APP DRIFT",
+value = "${report.focusLostCount}x",
+sub = TelemetryEngine.formatDuration(report.otherAppSec),
+valueColor = if (report.focusLostCount > 0) ProTheme.WarningAmber else ProTheme.SuccessGreen,
+modifier = Modifier.weight(1f)
+)
+val qVal = if (report.questionsAttempted > 0) {
+"${report.questionsCorrect}/${report.questionsAttempted}"
+} else {
+"Concept"
 }
+val qSub = if (report.questionsAttempted > 0) {
+"Avg ${report.avgQuestionSec}s/Q • ${report.starredCount}★"
+} else {
+"${report.stageLabel} Mode"
+}
+BentoStatTile(
+label = "OUTPUT METRIC",
+value = qVal,
+sub = qSub,
+valueColor = accentColor,
+modifier = Modifier.weight(1f)
+)
+}
+// Clean Distracting Apps Strip
+Box(
+modifier = Modifier
+.fillMaxWidth()
+.clip(RoundedCornerShape(10.dp))
+.background(ProTheme.CardElevated)
+.padding(horizontal = 12.dp, vertical = 8.dp)
+) {
+Text(
+text = "External Apps: ${report.topDistractingApps}",
+color = if (report.focusLostCount == 0) ProTheme.SuccessGreen else ProTheme.WarningAmber,
+fontSize = 11.sp,
+fontWeight = FontWeight.Bold
+)
+}
+// Chronological Color-Coded Event Chips
 if (report.events.isNotEmpty()) {
-Text("Pause & App-Switch Timeline:", color = ProTheme.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+Text(
+text = "CHRONOLOGICAL TELEMETRY LOG",
+color = ProTheme.TextMuted,
+fontSize = 10.sp,
+fontWeight = FontWeight.Black,
+letterSpacing = 0.8.sp
+)
 report.events.forEach { ev ->
-Text("• ${ev.startClock} - ${ev.endClock}: ${ev.detail}", color = ProTheme.TextSecondary, fontSize = 11.sp)
+val (tagText, tagCol) = when (ev.type) {
+"PAUSE" -> "PAUSE" to ProTheme.WarningAmber
+"DURING_PAUSE" -> "BREAK APP" to ProTheme.TextSecondary
+else -> "APP DRIFT" to ProTheme.DangerRed
+}
+Row(
+modifier = Modifier
+.fillMaxWidth()
+.clip(RoundedCornerShape(9.dp))
+.background(ProTheme.CardElevated)
+.padding(horizontal = 10.dp, vertical = 7.dp),
+verticalAlignment = Alignment.CenterVertically,
+horizontalArrangement = Arrangement.spacedBy(8.dp)
+) {
+Box(
+modifier = Modifier
+.clip(RoundedCornerShape(5.dp))
+.background(tagCol.copy(alpha = 0.18f))
+.padding(horizontal = 6.dp, vertical = 2.dp)
+) {
+Text(tagText, color = tagCol, fontSize = 9.sp, fontWeight = FontWeight.Black, softWrap = false)
+}
+Column(modifier = Modifier.weight(1f)) {
+Text(
+text = ev.detail,
+color = ProTheme.TextPrimary,
+fontSize = 11.sp,
+fontWeight = FontWeight.SemiBold
+)
+Text(
+text = "${ev.startClock} → ${ev.endClock}",
+color = ProTheme.TextMuted,
+fontSize = 10.sp
+)
+}
+}
 }
 }
 }
 },
 confirmButton = {
-Button(onClick = onDismiss, colors = ButtonDefaults.buttonColors(containerColor = accentColor)) {
-Text("Got It • Start Recovery", color = Color.Black, fontWeight = FontWeight.ExtraBold)
+Button(
+onClick = onDismiss,
+colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+modifier = Modifier.fillMaxWidth()
+) {
+Text("Continue Recovery Break (20m Active)", color = Color.Black, fontWeight = FontWeight.ExtraBold)
 }
 }
 )
+}
+@Composable
+fun BentoStatTile(
+label: String,
+value: String,
+sub: String,
+valueColor: Color,
+modifier: Modifier = Modifier
+) {
+Column(
+modifier = modifier
+.clip(RoundedCornerShape(12.dp))
+.background(ProTheme.CardElevated)
+.padding(10.dp),
+verticalArrangement = Arrangement.spacedBy(2.dp)
+) {
+Text(label, color = ProTheme.TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
+Text(value, color = valueColor, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1, softWrap = false)
+Text(sub, color = ProTheme.TextSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
 }
