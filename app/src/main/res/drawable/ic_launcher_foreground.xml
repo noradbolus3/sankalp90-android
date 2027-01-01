@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Inner Dark Hexagonal Shield Backing -->
+    <path
+        android:fillColor="#091322"
+        android:strokeColor="#2A4B7C"
+        android:strokeWidth="1.4"
+        android:pathData="M54,21 L81,36.5 L81,69.5 L54,85 L27,69.5 L27,36.5 Z" />
+
+    <!-- Background Faint Timer Track Ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#233E68"
+        android:strokeWidth="4.2"
+        android:pathData="M54,26 A28,28 0,1 1,53.9 26 Z" />
+
+    <!-- Active Golden 90-Minute Ultradian Progress Arc -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:pathData="M63,27.5 A28,28 0,1 1,27.5 63" />
+
+    <!-- Inner Cyan Accent Precision Ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,31 A23,23 0,0 1,77 54" />
+
+    <!-- Top Sankalp Victory Flame (Outer Gold + Inner Bright Core) -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M54,15 C58,20 61,23.5 59.5,27.5 C58.5,30 56.5,31.5 54,31.5 C51.5,31.5 49.5,30 48.5,27.5 C47,23.5 50,20 54,15 Z" />
+    <path
+        android:fillColor="#FEF08A"
+        android:pathData="M54,20 C56,23 57.2,25 56.5,27.5 C56,29 55,29.8 54,29.8 C53,29.8 52,29 51.5,27.5 C50.8,25 52,23 54,20 Z" />
+
+    <!-- Bold Geometric Digit '9' (Crisp White) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="4.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M49,49 A6.8,6.8 0,1 1,35.4 49 A6.8,6.8 0,1 1,49 49 L49,60 A6.8,6.8 0,0 1,37 64.5" />
+
+    <!-- Bold Geometric Digit '0' (Royal Gold) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FBBF24"
+        android:strokeWidth="4.8"
+        android:strokeLineCap="round"
+        android:pathData="M64.5,42.2 A7.2,11.5 0,1 1,64.4 42.2 Z" />
+
+    <!-- Bottom 5 Odd-90 Milestone Dots (901, 903, 905, 907, 909) -->
+    <path android:fillColor="#38BDF8" android:pathData="M44,73.5m-1.4,0a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0" />
+    <path android:fillColor="#38BDF8" android:pathData="M49,75m-1.4,0a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0" />
+    <path android:fillColor="#FBBF24" android:pathData="M54,75.5m-1.7,0a1.7,1.7 0,1 1,3.4 0a1.7,1.7 0,1 1,-3.4 0" />
+    <path android:fillColor="#38BDF8" android:pathData="M59,75m-1.4,0a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0" />
+    <path android:fillColor="#38BDF8" android:pathData="M64,73.5m-1.4,0a1.4,1.4 0,1 1,2.8 0a1.4,1.4 0,1 1,-2.8 0" />
+</vector>
