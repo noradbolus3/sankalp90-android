@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -235,11 +236,10 @@ fun Sankalp90V5Shell(storage: Storage) {
                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 }
             },
-            onClose = { amoledFlipMode = false }
-        )
-        return
-    }
-
+onClose = { amoledFlipMode = false }
+)
+return
+}
 val totalStages = (chapters.size * 5).coerceAtLeast(1)
 val doneStages = chapters.sumOf { it.completedStagesCount }
 val overallMasteryPct = (doneStages * 100) / totalStages
@@ -250,15 +250,25 @@ Row(
 modifier = Modifier
 .fillMaxWidth()
 .background(ProTheme.BgCanvas)
-.padding(horizontal = 18.dp, vertical = 14.dp),
+.statusBarsPadding()
+.padding(horizontal = 16.dp, vertical = 10.dp),
 horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
 ) {
+// Left side gets weight(1f) so right-side D-120 & Settings NEVER get pushed or wrapped!
 Row(
+modifier = Modifier.weight(1f).padding(end = 8.dp),
 verticalAlignment = Alignment.CenterVertically,
-horizontalArrangement = Arrangement.spacedBy(10.dp)
+horizontalArrangement = Arrangement.spacedBy(8.dp)
 ) {
-Text("Sankalp90", color = ProTheme.TextPrimary, fontSize = 19.sp, fontWeight = FontWeight.Black)
+Text(
+text = "Sankalp90",
+color = ProTheme.TextPrimary,
+fontSize = 18.sp,
+fontWeight = FontWeight.Black,
+maxLines = 1,
+softWrap = false
+)
 Row(
 modifier = Modifier
 .clip(RoundedCornerShape(50))
@@ -268,36 +278,64 @@ modifier = Modifier
 if (!isRunning && !isPaused) showExamSheet = true
 else Toast.makeText(context, "Finish slot before switching exam", Toast.LENGTH_SHORT).show()
 }
-.padding(horizontal = 12.dp, vertical = 5.dp),
+.padding(horizontal = 10.dp, vertical = 5.dp),
 verticalAlignment = Alignment.CenterVertically,
 horizontalArrangement = Arrangement.spacedBy(4.dp)
 ) {
 Box(Modifier.size(7.dp).clip(CircleShape).background(exam.accentColor))
-Text(exam.title, color = ProTheme.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = ProTheme.TextSecondary, modifier = Modifier.size(15.dp))
+Text(
+text = exam.title,
+color = ProTheme.TextPrimary,
+fontSize = 12.sp,
+fontWeight = FontWeight.Bold,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
+)
+Icon(
+Icons.Default.KeyboardArrowDown,
+contentDescription = null,
+tint = ProTheme.TextSecondary,
+modifier = Modifier.size(15.dp)
+)
 }
 }
-Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-Text(stealthClock, color = ProTheme.TextMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+// Right side: Fixed non-wrapping D-120 Badge + Settings Gear Button
+Row(
+verticalAlignment = Alignment.CenterVertically,
+horizontalArrangement = Arrangement.spacedBy(8.dp)
+) {
 Box(
 modifier = Modifier
 .clip(RoundedCornerShape(10.dp))
 .background(ProTheme.CardSurface)
 .border(1.dp, ProTheme.SubtleBorder, RoundedCornerShape(10.dp))
 .clickable { showDateDialog = true }
-.padding(horizontal = 9.dp, vertical = 6.dp)
+.padding(horizontal = 10.dp, vertical = 6.dp),
+contentAlignment = Alignment.Center
 ) {
-Text("D-$daysLeft", color = exam.accentColor, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+Text(
+text = "D-$daysLeft",
+color = exam.accentColor,
+fontWeight = FontWeight.ExtraBold,
+fontSize = 12.sp,
+maxLines = 1,
+softWrap = false
+)
 }
 IconButton(
 onClick = { showSettingsDialog = true },
 modifier = Modifier
-.size(34.dp)
+.size(36.dp)
 .clip(RoundedCornerShape(10.dp))
 .background(ProTheme.CardSurface)
 .border(1.dp, ProTheme.SubtleBorder, RoundedCornerShape(10.dp))
 ) {
-Icon(Icons.Default.Tune, contentDescription = "Settings", tint = ProTheme.TextPrimary, modifier = Modifier.size(17.dp))
+Icon(
+Icons.Default.Tune,
+contentDescription = "Settings",
+tint = ProTheme.TextPrimary,
+modifier = Modifier.size(18.dp)
+)
 }
 }
 }
@@ -315,7 +353,7 @@ NavigationBarItem(
 selected = currentTab == idx,
 onClick = { currentTab = idx },
 icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(20.dp)) },
-label = { Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1) },
+label = { Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false) },
 colors = NavigationBarItemDefaults.colors(
 selectedIconColor = Color.Black,
 selectedTextColor = exam.accentColor,
@@ -422,10 +460,11 @@ selectedChapter = ch
 showChapterPicker = false
 }
 .padding(10.dp),
-horizontalArrangement = Arrangement.SpaceBetween
+horizontalArrangement = Arrangement.SpaceBetween,
+verticalAlignment = Alignment.CenterVertically
 ) {
-Text(ch.chapter, color = ProTheme.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f))
-Text("${ch.masteryPercent}%", color = exam.accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+Text(ch.chapter, color = ProTheme.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 8.dp))
+Text("${ch.masteryPercent}%", color = exam.accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold, softWrap = false)
 }
 }
 }
@@ -460,7 +499,7 @@ showExamSheet = false
 horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
 ) {
-Column {
+Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
 Text(item.title, color = ProTheme.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
 Text(item.badgeTag, color = ProTheme.TextSecondary, fontSize = 11.sp)
 }
@@ -518,7 +557,7 @@ storage.selectedLanguage = lang
 .padding(vertical = 8.dp),
 contentAlignment = Alignment.Center
 ) {
-Text(lang.label, color = if (sel) Color.Black else ProTheme.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+Text(lang.label, color = if (sel) Color.Black else ProTheme.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
 }
 }
 }

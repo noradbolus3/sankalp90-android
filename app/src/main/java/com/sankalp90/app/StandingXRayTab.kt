@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
@@ -52,7 +53,7 @@ fun StandingAndXRayTab(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Column(
@@ -61,34 +62,49 @@ fun StandingAndXRayTab(
                 .clip(RoundedCornerShape(20.dp))
                 .background(ProTheme.CardSurface)
                 .border(1.dp, exam.accentColor.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                .padding(18.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            // FIXED: Left label gets weight(1f) & score badge has softWrap=false so 253/1000 NEVER splits!
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "LIVE SELECTION & AIR PREDICTOR",
+                    text = "SELECTION & AIR PREDICTOR",
                     color = exam.accentColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp
+                    letterSpacing = 0.8.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                 )
-                Text(
-                    text = "${prediction.readinessScore}/1000",
-                    color = ProTheme.TextPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Black
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(ProTheme.CardElevated)
+                        .border(1.dp, exam.accentColor.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "${prediction.readinessScore} / 1000",
+                        color = ProTheme.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
 
             Text(
                 text = prediction.projectedAirBand,
                 color = ProTheme.TextPrimary,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Black
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1
             )
             Text(
                 text = "Target: ${prediction.projectedCollegeOrPost}",
@@ -188,7 +204,9 @@ fun StandingAndXRayTab(
                                 text = if (s > 0) "90$oddCode" else "${d.dayOfMonth}",
                                 color = if (s >= 3) Color.Black else ProTheme.TextSecondary,
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -214,24 +232,37 @@ fun StandingAndXRayTab(
                     fontSize = 12.sp
                 )
             } else {
-                audits.take(15).forEach { rep ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(ProTheme.CardElevated)
-                            .clickable { onInspectAudit(rep) }
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(
-                                text = "Slot #${rep.slotNumber} • ${rep.stageLabel} • ${rep.seriousnessScore}% Pure",
-                                color = if (rep.seriousnessScore >= 80) ProTheme.SuccessGreen else ProTheme.WarningAmber,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 12.sp
-                            )
-Text(text = "${rep.startWallClock} - ${rep.endWallClock}", color = ProTheme.TextMuted, fontSize = 10.sp)
+audits.take(15).forEach { rep ->
+Column(
+modifier = Modifier
+.fillMaxWidth()
+.clip(RoundedCornerShape(12.dp))
+.background(ProTheme.CardElevated)
+.clickable { onInspectAudit(rep) }
+.padding(12.dp),
+verticalArrangement = Arrangement.spacedBy(4.dp)
+) {
+Row(
+modifier = Modifier.fillMaxWidth(),
+horizontalArrangement = Arrangement.SpaceBetween,
+verticalAlignment = Alignment.CenterVertically
+) {
+Text(
+text = "Slot #${rep.slotNumber} • ${rep.stageLabel} • ${rep.seriousnessScore}% Pure",
+color = if (rep.seriousnessScore >= 80) ProTheme.SuccessGreen else ProTheme.WarningAmber,
+fontWeight = FontWeight.ExtraBold,
+fontSize = 12.sp,
+modifier = Modifier.weight(1f).padding(end = 6.dp),
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
+)
+Text(
+text = "${rep.startWallClock} - ${rep.endWallClock}",
+color = ProTheme.TextMuted,
+fontSize = 10.sp,
+maxLines = 1,
+softWrap = false
+)
 }
 Text(text = "${rep.subject}: ${rep.chapterName}", color = ProTheme.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
 Text(
@@ -249,8 +280,8 @@ fontSize = 11.sp
 fun StandingBarRow(label: String, score: Int, barColor: Color) {
 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-Text(label, color = ProTheme.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-Text("$score / 1000", color = ProTheme.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+Text(label, color = ProTheme.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+Text("$score / 1000", color = ProTheme.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, softWrap = false)
 }
 LinearProgressIndicator(
 progress = { (score / 1000f).coerceIn(0.05f, 1f) },

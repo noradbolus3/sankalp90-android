@@ -83,16 +83,16 @@ fun FocusAndPacerTab(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(ProTheme.CardSurface)
-                .border(1.dp, ProTheme.SubtleBorder, RoundedCornerShape(24.dp))
-                .padding(18.dp),
+                .border(1.dp, ProTheme.SubtleBorder, RoundedCornerShape(22.dp))
+                .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
@@ -105,7 +105,8 @@ fun FocusAndPacerTab(
                     text = if (isBreak) "20M RECOVERY" else "SLOT $nextSlotNum/9 • ${todaySlots * 1.5}h/${dailyGoalSlots * 1.5}h",
                     color = if (isBreak) ProTheme.SuccessGreen else ProTheme.TextSecondary,
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1
                 )
 
                 Row(
@@ -119,16 +120,16 @@ fun FocusAndPacerTab(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(Icons.Default.Fullscreen, contentDescription = null, tint = exam.accentColor, modifier = Modifier.size(15.dp))
-                    Text("3D Flip Clock", color = ProTheme.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("3D Flip Clock", color = ProTheme.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold, softWrap = false)
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
 
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(200.dp)
+                    .size(188.dp)
                     .clip(CircleShape)
                     .clickable { onOpenFlipClock() }
                     .padding(6.dp)
@@ -154,20 +155,23 @@ fun FocusAndPacerTab(
                     Text(
                         text = "%02d:%02d".format(remainingSec / 60, remainingSec % 60),
                         color = ProTheme.TextPrimary,
-                        fontSize = 44.sp,
-                        fontWeight = FontWeight.Black
+                        fontSize = 42.sp,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     val modeStatus = if (isPaused) "PAUSED" else selectedStage.shortLabel.uppercase()
                     Text(
                         text = "$stealthClock • $modeStatus",
                         color = exam.accentColor,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             if (!isRunning && !isPaused && !isBreak) {
                 Row(
@@ -184,7 +188,7 @@ fun FocusAndPacerTab(
                                 .background(if (sel) exam.accentColor.copy(alpha = 0.18f) else ProTheme.CardElevated)
                                 .border(1.dp, if (sel) exam.accentColor else Color.Transparent, RoundedCornerShape(10.dp))
                                 .clickable { onSubjectChange(subj) }
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
                         ) {
                             Text(subj, color = if (sel) exam.accentColor else ProTheme.TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
@@ -200,21 +204,21 @@ fun FocusAndPacerTab(
                         .background(ProTheme.CardElevated)
                         .border(1.dp, ProTheme.SubtleBorder, RoundedCornerShape(12.dp))
                         .clickable { onPickChapterClick() }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("TARGET CHAPTER", color = ProTheme.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Text(
                             text = selectedChapter?.chapter ?: "Tap to choose chapter",
                             color = ProTheme.TextPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
+)
+}
 Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = exam.accentColor)
 }
 Spacer(Modifier.height(10.dp))
@@ -235,13 +239,14 @@ text = st.shortLabel,
 color = if (active) Color.Black else ProTheme.TextSecondary,
 fontSize = 11.sp,
 fontWeight = FontWeight.ExtraBold,
-maxLines = 1
+maxLines = 1,
+softWrap = false
 )
 }
 }
 }
 if (selectedStage.isQuestionMode) {
-Spacer(Modifier.height(12.dp))
+Spacer(Modifier.height(10.dp))
 Column(
 modifier = Modifier
 .fillMaxWidth()
@@ -252,7 +257,7 @@ modifier = Modifier
 verticalArrangement = Arrangement.spacedBy(8.dp)
 ) {
 Text(
-text = "BOOK QUESTION PACER • Benchmark: ${benchmarkSec}s/Q",
+text = "BOOK QUESTION PACER • Target: ${benchmarkSec}s/Q",
 color = exam.accentColor,
 fontSize = 11.sp,
 fontWeight = FontWeight.ExtraBold
@@ -313,7 +318,7 @@ putExtra("benchmark_sec", benchmarkSec)
 },
 colors = ButtonDefaults.buttonColors(containerColor = exam.accentColor),
 shape = RoundedCornerShape(14.dp),
-modifier = Modifier.fillMaxWidth().height(52.dp)
+modifier = Modifier.fillMaxWidth().height(50.dp)
 ) {
 Icon(Icons.Default.PlayArrow, contentDescription = null, tint = Color.Black)
 Spacer(Modifier.width(6.dp))
@@ -321,7 +326,8 @@ Text(
 text = "Start 90m ${selectedStage.shortLabel} Slot",
 color = Color.Black,
 fontWeight = FontWeight.ExtraBold,
-fontSize = 15.sp
+fontSize = 15.sp,
+maxLines = 1
 )
 }
 } else {
@@ -341,8 +347,8 @@ modifier = Modifier.fillMaxWidth(),
 horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
 ) {
-Text("QUESTION #$currQ (End: Q.$endQ)", color = ProTheme.TextPrimary, fontWeight = FontWeight.Black, fontSize = 14.sp)
-Text("${qSec}s / ${targetQSec}s", color = if (isSlow) ProTheme.DangerRed else ProTheme.SuccessGreen, fontWeight = FontWeight.Black, fontSize = 16.sp)
+Text("QUESTION #$currQ (End: Q.$endQ)", color = ProTheme.TextPrimary, fontWeight = FontWeight.Black, fontSize = 13.sp)
+Text("${qSec}s / ${targetQSec}s", color = if (isSlow) ProTheme.DangerRed else ProTheme.SuccessGreen, fontWeight = FontWeight.Black, fontSize = 15.sp, softWrap = false)
 }
 if (isSlow) {
 Text("Over Benchmark by +${qSec - targetQSec}s!", color = ProTheme.DangerRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -488,7 +494,7 @@ chapters
 }
 LazyColumn(
 modifier = Modifier.fillMaxSize(),
-contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
 verticalArrangement = Arrangement.spacedBy(12.dp)
 ) {
 item {
@@ -499,15 +505,39 @@ modifier = Modifier
 .background(ProTheme.CardSurface)
 .border(1.dp, ProTheme.SubtleBorder, RoundedCornerShape(18.dp))
 .padding(16.dp),
-verticalArrangement = Arrangement.spacedBy(8.dp)
+verticalArrangement = Arrangement.spacedBy(10.dp)
 ) {
-Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-Column {
-Text("${exam.title} 5-Stage Chapter Ledger", color = ProTheme.TextPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+// FIXED: Left Column has weight(1f) so 0% NEVER wraps onto two lines!
+Row(
+modifier = Modifier.fillMaxWidth(),
+horizontalArrangement = Arrangement.SpaceBetween,
+verticalAlignment = Alignment.CenterVertically
+) {
+Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+Text(
+text = "${exam.title} 5-Stage Ledger",
+color = ProTheme.TextPrimary,
+fontWeight = FontWeight.ExtraBold,
+fontSize = 15.sp,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
+)
 val totalQ = chapters.sumOf { it.questionsSolved }
-Text("${chapters.size} Chapters • $totalQ Questions Logged", color = ProTheme.TextSecondary, fontSize = 12.sp)
+Text(
+text = "${chapters.size} Chapters • $totalQ Questions Logged",
+color = ProTheme.TextSecondary,
+fontSize = 12.sp,
+maxLines = 1
+)
 }
-Text("$overallMasteryPct%", color = exam.accentColor, fontSize = 22.sp, fontWeight = FontWeight.Black)
+Text(
+text = "$overallMasteryPct%",
+color = exam.accentColor,
+fontSize = 22.sp,
+fontWeight = FontWeight.Black,
+maxLines = 1,
+softWrap = false
+)
 }
 LinearProgressIndicator(
 progress = { overallMasteryPct / 100f },
@@ -530,6 +560,12 @@ placeholder = { Text("Search chapter...", color = ProTheme.TextMuted, fontSize =
 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ProTheme.TextMuted) },
 singleLine = true,
 shape = RoundedCornerShape(12.dp),
+colors = OutlinedTextFieldDefaults.colors(
+focusedTextColor = ProTheme.TextPrimary,
+unfocusedTextColor = ProTheme.TextPrimary,
+focusedBorderColor = exam.accentColor,
+unfocusedBorderColor = ProTheme.SubtleBorder
+),
 modifier = Modifier.weight(1f)
 )
 IconButton(
@@ -579,11 +615,11 @@ modifier = Modifier.fillMaxWidth(),
 horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
 ) {
-Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
 Text(item.chapter, color = ProTheme.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
 val hrsStr = "%.1f".format(item.totalWallHours)
 val costLine = if (item.questionsSolved > 0) {
-"${item.masteryPercent}% • ${item.totalSlots} Slots (${hrsStr}h Real) • ${item.questionsSolved} Qs (${item.avgSecPerQuestion}s/Q, ${item.accuracyPercent}%)"
+"${item.masteryPercent}% • ${item.totalSlots} Slots (${hrsStr}h) • ${item.questionsSolved} Qs (${item.avgSecPerQuestion}s/Q)"
 } else {
 "${item.masteryPercent}% • ${item.totalSlots} Slots (${hrsStr}h Real)"
 }
@@ -602,9 +638,16 @@ modifier = Modifier
 .background(exam.accentColor.copy(alpha = 0.16f))
 .border(1.dp, exam.accentColor.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
 .clickable { onLaunchStageSlot(item, nextStage) }
-.padding(horizontal = 9.dp, vertical = 5.dp)
+.padding(horizontal = 10.dp, vertical = 6.dp)
 ) {
-Text("${nextStage.shortLabel} ▶", color = exam.accentColor, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+Text(
+text = "${nextStage.shortLabel} ▶",
+color = exam.accentColor,
+fontSize = 11.sp,
+fontWeight = FontWeight.ExtraBold,
+maxLines = 1,
+softWrap = false
+)
 }
 }
 val states = listOf(item.theoryDone, item.practiceDone, item.pyqDone, item.rev1Done, item.rev2Done)
