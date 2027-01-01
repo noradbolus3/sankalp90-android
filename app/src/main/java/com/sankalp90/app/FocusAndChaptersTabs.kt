@@ -160,7 +160,12 @@ fun FocusAndPacerTab(
                         maxLines = 1,
                         softWrap = false
                     )
-                    val modeStatus = if (isPaused) "PAUSED" else selectedStage.shortLabel.uppercase()
+                    val activeRunStage = if (isRunning || isPaused) {
+                        TimerForegroundService.currentStage.value.shortLabel.uppercase()
+                    } else {
+                        selectedStage.shortLabel.uppercase()
+                    }
+                    val modeStatus = if (isPaused) "PAUSED" else activeRunStage
                     Text(
                         text = "$stealthClock • $modeStatus",
                         color = exam.accentColor,
@@ -211,10 +216,10 @@ fun FocusAndPacerTab(
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("TARGET CHAPTER", color = ProTheme.TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            text = selectedChapter?.chapter ?: "Tap to choose chapter",
-                            color = ProTheme.TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
+text = selectedChapter?.chapter ?: "Tap to choose chapter",
+color = ProTheme.TextPrimary,
+fontSize = 13.sp,
+fontWeight = FontWeight.Bold,
 maxLines = 1,
 overflow = TextOverflow.Ellipsis
 )
@@ -331,6 +336,7 @@ maxLines = 1
 )
 }
 } else {
+// FIXED: Live Question Pacer Card (Zero Line-Wrapping on Q.No, Timer Badge & Action Buttons!)
 if (pacerActive && !isBreak) {
 val isSlow = qSec > targetQSec
 Column(
@@ -347,11 +353,42 @@ modifier = Modifier.fillMaxWidth(),
 horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
 ) {
-Text("QUESTION #$currQ (End: Q.$endQ)", color = ProTheme.TextPrimary, fontWeight = FontWeight.Black, fontSize = 13.sp)
-Text("${qSec}s / ${targetQSec}s", color = if (isSlow) ProTheme.DangerRed else ProTheme.SuccessGreen, fontWeight = FontWeight.Black, fontSize = 15.sp, softWrap = false)
+Text(
+text = "Q.$currQ  (Target: Q.$endQ)",
+color = ProTheme.TextPrimary,
+fontWeight = FontWeight.Black,
+fontSize = 15.sp,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis,
+modifier = Modifier.weight(1f).padding(end = 8.dp)
+)
+Box(
+modifier = Modifier
+.clip(RoundedCornerShape(8.dp))
+.background(
+if (isSlow) ProTheme.DangerRed.copy(alpha = 0.16f)
+else ProTheme.SuccessGreen.copy(alpha = 0.16f)
+)
+.padding(horizontal = 10.dp, vertical = 4.dp)
+) {
+Text(
+text = "${qSec}s / ${targetQSec}s",
+color = if (isSlow) ProTheme.DangerRed else ProTheme.SuccessGreen,
+fontWeight = FontWeight.Black,
+fontSize = 14.sp,
+maxLines = 1,
+softWrap = false
+)
+}
 }
 if (isSlow) {
-Text("Over Benchmark by +${qSec - targetQSec}s!", color = ProTheme.DangerRed, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+Text(
+text = "Over Benchmark by +${qSec - targetQSec}s!",
+color = ProTheme.DangerRed,
+fontSize = 11.sp,
+fontWeight = FontWeight.Bold,
+maxLines = 1
+)
 }
 Row(
 modifier = Modifier.fillMaxWidth(),
@@ -365,32 +402,59 @@ Icon(
 imageVector = Icons.Default.Star,
 contentDescription = "$s Star",
 tint = if (s <= qStars) ProTheme.WarningAmber else ProTheme.TextMuted.copy(alpha = 0.35f),
-modifier = Modifier.size(26.dp).clickable { QuestionPacerEngine.setStars(s) }
+modifier = Modifier
+.size(26.dp)
+.clickable { QuestionPacerEngine.setStars(s) }
 )
 }
 }
 }
-Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+// Single-Line Crisp Thumb Buttons (No ugly 2-line wrapping!)
+Row(
+modifier = Modifier.fillMaxWidth(),
+horizontalArrangement = Arrangement.spacedBy(10.dp)
+) {
 OutlinedButton(
 onClick = { QuestionPacerEngine.submitCurrentQuestion(isDoubt = true) },
-shape = RoundedCornerShape(10.dp),
+shape = RoundedCornerShape(12.dp),
+contentPadding = PaddingValues(horizontal = 8.dp, vertical = 11.dp),
 modifier = Modifier.weight(1f)
 ) {
-Text("Doubt / Skip", color = ProTheme.WarningAmber, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+Text(
+text = "Doubt • Skip",
+color = ProTheme.WarningAmber,
+fontWeight = FontWeight.ExtraBold,
+fontSize = 13.sp,
+maxLines = 1,
+softWrap = false
+)
 }
 Button(
 onClick = { QuestionPacerEngine.submitCurrentQuestion(isDoubt = false) },
 colors = ButtonDefaults.buttonColors(containerColor = exam.accentColor),
-shape = RoundedCornerShape(10.dp),
-modifier = Modifier.weight(1.2f)
+shape = RoundedCornerShape(12.dp),
+contentPadding = PaddingValues(horizontal = 8.dp, vertical = 11.dp),
+modifier = Modifier.weight(1.15f)
 ) {
-Text("Solved -> Next", color = Color.Black, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+Text(
+text = "Solved →",
+color = Color.Black,
+fontWeight = FontWeight.ExtraBold,
+fontSize = 13.sp,
+maxLines = 1,
+softWrap = false
+)
 }
 }
 val solvedCnt = doneAttempts.count { !it.isDoubt }
 val doubtCnt = doneAttempts.count { it.isDoubt }
 val starCnt = doneAttempts.count { it.stars > 0 }
-Text("This Slot: $solvedCnt Solved • $doubtCnt Doubts • $starCnt Starred", color = ProTheme.TextMuted, fontSize = 11.sp)
+Text(
+text = "This Slot: $solvedCnt Solved • $doubtCnt Doubts • $starCnt Starred",
+color = ProTheme.TextMuted,
+fontSize = 11.sp,
+maxLines = 1
+)
 }
 Spacer(Modifier.height(12.dp))
 } else {
@@ -507,7 +571,6 @@ modifier = Modifier
 .padding(16.dp),
 verticalArrangement = Arrangement.spacedBy(10.dp)
 ) {
-// FIXED: Left Column has weight(1f) so 0% NEVER wraps onto two lines!
 Row(
 modifier = Modifier.fillMaxWidth(),
 horizontalArrangement = Arrangement.SpaceBetween,

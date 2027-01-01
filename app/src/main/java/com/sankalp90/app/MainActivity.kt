@@ -183,10 +183,20 @@ fun Sankalp90V5Shell(storage: Storage) {
     val remainingSec by TimerForegroundService.remainingSeconds.collectAsState()
     val totalSec by TimerForegroundService.totalSeconds.collectAsState()
     val stealthClock by TimerForegroundService.stealthRealClock.collectAsState()
+
+    // Idle live clock: refreshes real wall-clock every 20s so timer circle never looks frozen
+    var idleStealthClock by remember { mutableStateOf(TelemetryEngine.currentStealthTime()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            idleStealthClock = TelemetryEngine.currentStealthTime()
+            kotlinx.coroutines.delay(20_000L)
+        }
+    }
     val isRunning by TimerForegroundService.isRunning.collectAsState()
     val isPaused by TimerForegroundService.isPaused.collectAsState()
     val isBreak by TimerForegroundService.isBreakMode.collectAsState()
     val awaitingRecall by TimerForegroundService.awaitingRecallDialog.collectAsState()
+    val displayStealthClock = if (!isRunning && !isPaused && !isBreak) idleStealthClock else stealthClock
 
     LaunchedEffect(amoledFlipMode) {
         val window = activity?.window ?: return@LaunchedEffect
@@ -211,7 +221,7 @@ fun Sankalp90V5Shell(storage: Storage) {
         AmoledFlipClockOverlay(
             exam = exam,
             remainingSec = remainingSec,
-            stealthClockText = stealthClock,
+            stealthClockText = displayStealthClock,
             todaySlots = todaySlots,
             isRunning = isRunning,
             isPaused = isPaused,
@@ -374,7 +384,7 @@ todaySlots = todaySlots,
 dailyGoalSlots = dailyGoalSlots,
 remainingSec = remainingSec,
 totalSec = totalSec,
-stealthClock = stealthClock,
+stealthClock = displayStealthClock,
 isRunning = isRunning,
 isPaused = isPaused,
 isBreak = isBreak,
