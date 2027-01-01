@@ -8,13 +8,12 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 class Storage(context: Context) {
-    private val prefs = context.getSharedPreferences("sankalp90_v2_prefs", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("sankalp90_v3_prefs", Context.MODE_PRIVATE)
 
     var selectedExam: ExamType
         get() = ExamType.valueOf(prefs.getString("exam", ExamType.UPSC.name) ?: ExamType.UPSC.name)
         set(value) = prefs.edit().putString("exam", value.name).apply()
 
-    // DEFAULT IS NOW ENGLISH
     var selectedLanguage: AppLanguage
         get() = AppLanguage.valueOf(prefs.getString("lang", AppLanguage.ENGLISH.name) ?: AppLanguage.ENGLISH.name)
         set(value) = prefs.edit().putString("lang", value.name).apply()
@@ -31,21 +30,29 @@ class Storage(context: Context) {
     fun daysUntilExam(): Long {
         return try {
             ChronoUnit.DAYS.between(LocalDate.now(), LocalDate.parse(examTargetDate)).coerceAtLeast(0)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             120L
         }
     }
 
-    fun getTodaySlots(): Int {
-        val today = LocalDate.now().toString()
-        return prefs.getInt("slots_$today", 0)
+    fun getTodaySlots(): Int = prefs.getInt("slots_${LocalDate.now()}", 0)
+
+    fun getTotalLifetimeSlots(): Int = prefs.getInt("lifetime_slots", 0)
+
+    fun getSlotsForDate(date: LocalDate): Int = prefs.getInt("slots_$date", 0)
+
+    fun getCurrentStreak(): Int {
+        var streak = 0
+        var cursor = LocalDate.now()
+        if (getSlotsForDate(cursor) == 0) cursor = cursor.minusDays(1)
+        while (getSlotsForDate(cursor) > 0) {
+            streak++
+            cursor = cursor.minusDays(1)
+        }
+        return streak
     }
 
-    fun getTotalLifetimeSlots(): Int {
-        return prefs.getInt("lifetime_slots", 0)
-    }
-
-    fun incrementTodaySlot(goal: String, recall: String): Int {
+    fun incrementTodaySlot(goal: String, recall: String, chapterId: String?): Int {
         val today = LocalDate.now().toString()
         val next = (getTodaySlots() + 1).coerceAtMost(9)
         prefs.edit()
@@ -53,32 +60,30 @@ class Storage(context: Context) {
             .putInt("lifetime_slots", getTotalLifetimeSlots() + 1)
             .apply()
         saveLog(SlotLog(today, next, goal, recall))
+        if (!chapterId.isNullOrBlank()) {
+            addSlotToChapter(selectedExam, chapterId)
+        }
         return next
-    }
-
-    fun getSlotsForDate(date: LocalDate): Int {
-        return prefs.getInt("slots_$date", 0)
     }
 
     private fun saveLog(log: SlotLog) {
         val raw = prefs.getString("slot_logs", "[]") ?: "[]"
-        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
-        val obj = JSONObject().apply {
+        val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+        arr.put(JSONObject().apply {
             put("date", log.date)
             put("slot", log.slotNumber)
             put("goal", log.goal)
             put("recall", log.recallNote)
-        }
-        arr.put(obj)
+        })
         prefs.edit().putString("slot_logs", arr.toString()).apply()
     }
 
     fun getRecentLogs(): List<SlotLog> {
         val raw = prefs.getString("slot_logs", "[]") ?: "[]"
-        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
+        val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
         val list = mutableListOf<SlotLog>()
         for (i in (arr.length() - 1) downTo 0) {
-            if (list.size >= 20) break
+            if (list.size >= 25) break
             val o = arr.getJSONObject(i)
             list.add(
                 SlotLog(
@@ -92,64 +97,83 @@ class Storage(context: Context) {
         return list
     }
 
-    // SYLLABUS TRACKER STORAGE PER EXAM
-    fun getSyllabus(exam: ExamType): List<SyllabusTopic> {
-        val key = "syllabus_${exam.name}"
+    // 4-STAGE CHAPTER TRACKER (NO DELETE RISK)
+    fun getChapters(exam: ExamType): List<ChapterProgress> {
+        val key = "chapters_v3_${exam.name}"
         val raw = prefs.getString(key, null)
         if (raw == null) {
-            val seeded = exam.defaultSyllabus.mapIndexed { idx, pair ->
-                SyllabusTopic("${exam.name}_$idx", pair.first, pair.second, false)
+            val seeded = mutableListOf<ChapterProgress>()
+            var idx = 0
+            exam.chaptersBySubject.forEach { (subj, chapList) ->
+                chapList.forEach { chap ->
+                    seeded.add(ChapterProgress("${exam.name}_$idx", subj, chap))
+                    idx++
+                }
             }
-            saveSyllabus(exam, seeded)
+            saveChapters(exam, seeded)
             return seeded
         }
-        val arr = try { JSONArray(raw) } catch (e: Exception) { JSONArray() }
-        val list = mutableListOf<SyllabusTopic>()
+        val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+        val list = mutableListOf<ChapterProgress>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
             list.add(
-                SyllabusTopic(
+                ChapterProgress(
                     id = o.optString("id"),
                     subject = o.optString("subject"),
-                    topic = o.optString("topic"),
-                    completed = o.optBoolean("completed", false)
+                    chapter = o.optString("chapter"),
+                    theoryDone = o.optBoolean("theory", false),
+                    pyqDone = o.optBoolean("pyq", false),
+                    rev1Done = o.optBoolean("rev1", false),
+                    rev2Done = o.optBoolean("rev2", false),
+                    slotsInvested = o.optInt("slots", 0)
                 )
             )
         }
         return list
     }
 
-    fun saveSyllabus(exam: ExamType, topics: List<SyllabusTopic>) {
+    private fun saveChapters(exam: ExamType, list: List<ChapterProgress>) {
         val arr = JSONArray()
-        topics.forEach { t ->
+        list.forEach { c ->
             arr.put(JSONObject().apply {
-                put("id", t.id)
-                put("subject", t.subject)
-                put("topic", t.topic)
-                put("completed", t.completed)
+                put("id", c.id)
+                put("subject", c.subject)
+                put("chapter", c.chapter)
+                put("theory", c.theoryDone)
+                put("pyq", c.pyqDone)
+                put("rev1", c.rev1Done)
+                put("rev2", c.rev2Done)
+                put("slots", c.slotsInvested)
             })
         }
-        prefs.edit().putString("syllabus_${exam.name}", arr.toString()).apply()
+        prefs.edit().putString("chapters_v3_${exam.name}", arr.toString()).apply()
     }
 
-    fun toggleSyllabusTopic(exam: ExamType, id: String): List<SyllabusTopic> {
-        val updated = getSyllabus(exam).map {
-            if (it.id == id) it.copy(completed = !it.completed) else it
+    fun toggleChapterStage(exam: ExamType, id: String, stageIndex: Int): List<ChapterProgress> {
+        val updated = getChapters(exam).map { item ->
+            if (item.id != id) item else when (stageIndex) {
+                0 -> item.copy(theoryDone = !item.theoryDone)
+                1 -> item.copy(pyqDone = !item.pyqDone)
+                2 -> item.copy(rev1Done = !item.rev1Done)
+                else -> item.copy(rev2Done = !item.rev2Done)
+            }
         }
-        saveSyllabus(exam, updated)
+        saveChapters(exam, updated)
         return updated
     }
 
-    fun addSyllabusTopic(exam: ExamType, subject: String, topic: String): List<SyllabusTopic> {
-        val current = getSyllabus(exam).toMutableList()
-        current.add(0, SyllabusTopic(UUID.randomUUID().toString(), subject.trim(), topic.trim(), false))
-        saveSyllabus(exam, current)
+    fun addCustomChapter(exam: ExamType, subject: String, chapterName: String): List<ChapterProgress> {
+        val current = getChapters(exam).toMutableList()
+        current.add(0, ChapterProgress(UUID.randomUUID().toString(), subject.trim(), chapterName.trim()))
+        saveChapters(exam, current)
         return current
     }
 
-    fun deleteSyllabusTopic(exam: ExamType, id: String): List<SyllabusTopic> {
-        val updated = getSyllabus(exam).filterNot { it.id == id }
-        saveSyllabus(exam, updated)
-        return updated
+    private fun addSlotToChapter(exam: ExamType, id: String) {
+        val updated = getChapters(exam).map {
+            if (it.id == id) it.copy(slotsInvested = it.slotsInvested + 1) else it
+        }
+        saveChapters(exam, updated)
     }
 }

@@ -1,15 +1,23 @@
 package com.sankalp90.app
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,9 +32,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Analytics
 import androidx.compose.material.icons.filled.Checklist
-import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
@@ -37,14 +48,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
@@ -59,7 +77,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         storage = Storage(this)
+
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -71,14 +100,18 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                Sankalp90ProApp(storage = storage)
+                Sankalp90FlagshipApp(storage = storage)
             }
         }
     }
 
     override fun onStop() {
         super.onStop()
-        if (TimerForegroundService.isRunning.value && !TimerForegroundService.isBreakMode.value && storage.strictMode) {
+        if (TimerForegroundService.isRunning.value &&
+            !TimerForegroundService.isPaused.value &&
+            !TimerForegroundService.isBreakMode.value &&
+            storage.strictMode
+        ) {
             backgroundTimestamp = System.currentTimeMillis()
         }
     }
@@ -94,7 +127,7 @@ class MainActivity : ComponentActivity() {
                 })
                 Toast.makeText(
                     this,
-                    "Strict Focus Violation: Left app for >30s. 90-Min Slot Reset!",
+                    "Strict Focus Penalty: Away for >30s. Active 90-min slot reset!",
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -108,24 +141,35 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun Sankalp90ProApp(storage: Storage) {
+fun Sankalp90FlagshipApp(storage: Storage) {
     val context = LocalContext.current
+    val activity = context as? Activity
+    val view = LocalView.current
+
     var currentTab by remember { mutableIntStateOf(0) }
+    var amoledFlipMode by remember { mutableStateOf(false) }
     var exam by remember { mutableStateOf(storage.selectedExam) }
     var language by remember { mutableStateOf(storage.selectedLanguage) }
     var strictMode by remember { mutableStateOf(storage.strictMode) }
+
     var todaySlots by remember { mutableIntStateOf(storage.getTodaySlots()) }
     var lifetimeSlots by remember { mutableIntStateOf(storage.getTotalLifetimeSlots()) }
+    var streakDays by remember { mutableIntStateOf(storage.getCurrentStreak()) }
     var soundMode by remember { mutableStateOf(AmbientSoundEngine.currentMode) }
+
     var goalInput by remember { mutableStateOf("") }
+    var selectedChapterId by remember { mutableStateOf<String?>(null) }
     var recallInput by remember { mutableStateOf("") }
+
     var daysLeft by remember { mutableLongStateOf(storage.daysUntilExam()) }
     var showDateDialog by remember { mutableStateOf(false) }
     var showSettingsDialog by remember { mutableStateOf(false) }
-    var showAddTopicDialog by remember { mutableStateOf(false) }
+    var showAddChapterDialog by remember { mutableStateOf(false) }
+    var showAbortConfirm by remember { mutableStateOf(false) }
     var dateText by remember { mutableStateOf(storage.examTargetDate) }
+
     var logs by remember { mutableStateOf(storage.getRecentLogs()) }
-    var syllabus by remember(exam) { mutableStateOf(storage.getSyllabus(exam)) }
+    var chapters by remember(exam) { mutableStateOf(storage.getChapters(exam)) }
 
     val remainingSec by TimerForegroundService.remainingSeconds.collectAsState()
     val totalSec by TimerForegroundService.totalSeconds.collectAsState()
@@ -134,95 +178,155 @@ fun Sankalp90ProApp(storage: Storage) {
     val isBreak by TimerForegroundService.isBreakMode.collectAsState()
     val awaitingRecall by TimerForegroundService.awaitingRecallDialog.collectAsState()
 
+    LaunchedEffect(amoledFlipMode) {
+        val window = activity?.window ?: return@LaunchedEffect
+        val controller = WindowCompat.getInsetsController(window, view)
+        if (amoledFlipMode) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+    }
+
+    LaunchedEffect(awaitingRecall) {
+        if (awaitingRecall && amoledFlipMode) {
+            amoledFlipMode = false
+        }
+    }
+
+    if (amoledFlipMode) {
+        BackHandler { amoledFlipMode = false }
+        AmoledFlipClockOverlay(
+            exam = exam,
+            remainingSec = remainingSec,
+            todaySlots = todaySlots,
+            isRunning = isRunning,
+            isPaused = isPaused,
+            isBreak = isBreak,
+            goalText = TimerForegroundService.currentGoal.value.ifBlank {
+                goalInput.ifBlank { "90-Min Deep Work" }
+            },
+            onTogglePause = {
+                if (isRunning || isPaused) {
+                    val act = if (isPaused) {
+                        TimerForegroundService.ACTION_RESUME
+                    } else {
+                        TimerForegroundService.ACTION_PAUSE
+                    }
+                    ContextCompat.startForegroundService(
+                        context,
+                        Intent(context, TimerForegroundService::class.java).apply { action = act }
+                    )
+                }
+            },
+            onRotateToggle = {
+                val isLand = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                activity?.requestedOrientation = if (isLand) {
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
+            },
+            onClose = { amoledFlipMode = false }
+        )
+        return
+    }
+
+    val totalPossibleStages = (chapters.size * 4).coerceAtLeast(1)
+    val completedStages = chapters.sumOf { it.stageCount }
+    val overallMasteryPct = (completedStages * 100) / totalPossibleStages
+
     Scaffold(
         containerColor = exam.bgDark,
         topBar = {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(exam.surfaceCard)
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "SANKALP 90",
-                                color = exam.accentColor,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.sp
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(exam.accentColor.copy(alpha = 0.16f))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                            ) {
-                                val activeCode = when {
-                                    todaySlots >= 9 -> "909"
-                                    todaySlots >= 7 -> "907"
-                                    todaySlots >= 5 -> "905"
-                                    todaySlots >= 3 -> "903"
-                                    todaySlots >= 1 -> "901"
-                                    else -> "DAY START"
-                                }
-                                Text(
-                                    text = activeCode,
-                                    color = exam.accentColor,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
-                        }
-                        Text(
-                            text = exam.subtitle,
-                            color = Color.White.copy(alpha = 0.65f),
-                            fontSize = 12.sp
-                        )
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(exam.primaryColor)
-                                .border(1.dp, exam.accentColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                                .clickable { showDateDialog = true }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = "$daysLeft Days Left",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
-                            )
-                        }
-                        IconButton(
-                            onClick = { showSettingsDialog = true },
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.07f))
-                        ) {
-                            Icon(Icons.Default.Tune, contentDescription = "Preferences", tint = exam.accentColor)
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                // Exam Category Selector Pills
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+modifier = Modifier
+.fillMaxWidth()
+.background(exam.surfaceCard)
+.padding(horizontal = 16.dp, vertical = 12.dp)
+) {
+Row(
+modifier = Modifier.fillMaxWidth(),
+horizontalArrangement = Arrangement.SpaceBetween,
+verticalAlignment = Alignment.CenterVertically
+) {
+Column(modifier = Modifier.weight(1f)) {
+Row(verticalAlignment = Alignment.CenterVertically) {
+Text(
+text = "SANKALP 90",
+color = exam.accentColor,
+fontSize = 19.sp,
+fontWeight = FontWeight.Black,
+letterSpacing = 1.sp
+)
+Spacer(Modifier.width(8.dp))
+val rankBadge = when {
+todaySlots >= 9 -> "909 PEAK"
+todaySlots >= 7 -> "907"
+todaySlots >= 5 -> "905"
+todaySlots >= 3 -> "903"
+todaySlots >= 1 -> "901"
+else -> "READY"
+}
+Box(
+modifier = Modifier
+.clip(RoundedCornerShape(6.dp))
+.background(exam.accentColor.copy(alpha = 0.18f))
+.padding(horizontal = 7.dp, vertical = 2.dp)
+) {
+Text(
+text = rankBadge,
+color = exam.accentColor,
+fontSize = 10.sp,
+fontWeight = FontWeight.ExtraBold
+)
+}
+}
+Text(
+text = exam.subtitle,
+color = Color.White.copy(alpha = 0.65f),
+fontSize = 11.sp,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
+)
+}
+Row(
+verticalAlignment = Alignment.CenterVertically,
+horizontalArrangement = Arrangement.spacedBy(8.dp)
+) {
+Box(
+modifier = Modifier
+.clip(RoundedCornerShape(10.dp))
+.background(exam.primaryColor)
+.border(1.dp, exam.accentColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+.clickable { showDateDialog = true }
+.padding(horizontal = 10.dp, vertical = 6.dp)
+) {
+Text(
+text = "$daysLeft Days Left",
+color = Color.White,
+fontWeight = FontWeight.Bold,
+fontSize = 11.sp
+)
+}
+IconButton(
+onClick = { showSettingsDialog = true },
+modifier = Modifier
+.size(36.dp)
+.clip(CircleShape)
+.background(Color.White.copy(alpha = 0.08f))
+) {
+Icon(Icons.Default.Tune, contentDescription = "Settings", tint = exam.accentColor)
+}
+}
+}
+Spacer(Modifier.height(10.dp))
+Row(
+modifier = Modifier.horizontalScroll(rememberScrollState()),
 horizontalArrangement = Arrangement.spacedBy(8.dp)
 ) {
 ExamType.entries.forEach { item ->
@@ -232,16 +336,25 @@ modifier = Modifier
 .clip(RoundedCornerShape(10.dp))
 .background(if (selected) item.accentColor else Color.White.copy(alpha = 0.06f))
 .clickable {
+if (!isRunning && !isPaused) {
 exam = item
 storage.selectedExam = item
-syllabus = storage.getSyllabus(item)
+chapters = storage.getChapters(item)
+selectedChapterId = null
+} else {
+Toast.makeText(
+context,
+"Finish or abandon active slot before switching exam!",
+Toast.LENGTH_SHORT
+).show()
+}
 }
 .padding(horizontal = 12.dp, vertical = 6.dp)
 ) {
 Text(
 text = item.title,
-color = if (selected) Color(0xFF0A101D) else Color.White.copy(alpha = 0.85f),
-fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+color = if (selected) Color(0xFF070D18) else Color.White.copy(alpha = 0.85f),
+fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
 fontSize = 12.sp
 )
 }
@@ -257,7 +370,7 @@ tonalElevation = 8.dp
 val tabs = listOf(
 Triple("Focus", Icons.Default.Timer, 0),
 Triple("Odd Ranks", Icons.Default.EmojiEvents, 1),
-Triple("Syllabus", Icons.Default.Checklist, 2),
+Triple("Chapters", Icons.Default.Checklist, 2),
 Triple("Analytics", Icons.Default.Analytics, 3)
 )
 tabs.forEach { (label, icon, idx) ->
@@ -265,7 +378,7 @@ NavigationBarItem(
 selected = currentTab == idx,
 onClick = { currentTab = idx },
 icon = { Icon(icon, contentDescription = label) },
-label = { Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
+label = { Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) },
 colors = NavigationBarItemDefaults.colors(
 selectedIconColor = Color.Black,
 selectedTextColor = exam.accentColor,
@@ -280,13 +393,13 @@ unselectedTextColor = Color.White.copy(alpha = 0.55f)
 floatingActionButton = {
 if (currentTab == 2) {
 ExtendedFloatingActionButton(
-onClick = { showAddTopicDialog = true },
+onClick = { showAddChapterDialog = true },
 containerColor = exam.accentColor,
 contentColor = Color.Black
 ) {
-Icon(Icons.Default.Add, contentDescription = "Add")
+Icon(Icons.Default.Add, contentDescription = "Add Chapter")
 Spacer(Modifier.width(6.dp))
-Text("Add Topic", fontWeight = FontWeight.Bold)
+Text("Add Chapter", fontWeight = FontWeight.ExtraBold, fontSize = 13.sp)
 }
 }
 }
@@ -297,16 +410,18 @@ modifier = Modifier
 .padding(innerPadding)
 ) {
 when (currentTab) {
-0 -> FocusTimerTab(
+0 -> FocusEngineTab(
 exam = exam,
 language = language,
 todaySlots = todaySlots,
+masteryPct = overallMasteryPct,
 remainingSec = remainingSec,
 totalSec = totalSec,
 isRunning = isRunning,
 isPaused = isPaused,
 isBreak = isBreak,
 goalInput = goalInput,
+selectedChapterId = selectedChapterId,
 onGoalChange = { goalInput = it },
 soundMode = soundMode,
 onSoundChange = {
@@ -314,46 +429,54 @@ soundMode = it
 AmbientSoundEngine.setMode(it)
 },
 strictMode = strictMode,
-onOpenSyllabus = { currentTab = 2 }
+onOpenFlipClock = { amoledFlipMode = true },
+onOpenChapters = { currentTab = 2 },
+onRequestAbort = { showAbortConfirm = true }
 )
-1 -> OddMilestonesTab(
+1 -> OddRanksLadderTab(
 exam = exam,
 todaySlots = todaySlots
 )
-2 -> SyllabusTrackerTab(
+2 -> SmartChapterTrackerTab(
 exam = exam,
-topics = syllabus,
-onToggle = { id -> syllabus = storage.toggleSyllabusTopic(exam, id) },
-onDelete = { id -> syllabus = storage.deleteSyllabusTopic(exam, id) },
-onStudyTopic = { topicTitle ->
-goalInput = topicTitle
+language = language,
+todaySlots = todaySlots,
+chapters = chapters,
+overallMasteryPct = overallMasteryPct,
+onToggleStage = { chapterId, stageIdx ->
+chapters = storage.toggleChapterStage(exam, chapterId, stageIdx)
+},
+onLaunchChapterSlot = { item ->
+goalInput = "${item.subject}: ${item.chapter}"
+selectedChapterId = item.id
 currentTab = 0
-Toast.makeText(context, "Target loaded into 90-Min Focus Timer!", Toast.LENGTH_SHORT).show()
+Toast.makeText(context, "Chapter locked into 90-Min Focus Slot!", Toast.LENGTH_SHORT).show()
 }
 )
-3 -> AnalyticsAndLogsTab(
+3 -> AnalyticsTab(
 exam = exam,
 storage = storage,
 todaySlots = todaySlots,
 lifetimeSlots = lifetimeSlots,
-syllabus = syllabus,
+streakDays = streakDays,
+overallMasteryPct = overallMasteryPct,
+chapters = chapters,
 logs = logs
 )
 }
 }
 }
-// Settings Dialog (Clean Full-Width Language Switcher + Strict Anti-Cheat Lock)
 if (showSettingsDialog) {
 AlertDialog(
 onDismissRequest = { showSettingsDialog = false },
 containerColor = exam.surfaceCard,
 title = {
-Text("Focus & Language Settings", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+Text("Engine Preferences", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
 },
 text = {
 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-Text("Alert & Coach Language", color = exam.accentColor, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+Text("Coach & Notification Language", color = exam.accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
 Row(
 modifier = Modifier.fillMaxWidth(),
 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -390,9 +513,9 @@ horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
 ) {
 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-Text("Strict Anti-Cheat Focus Lock", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+Text("Strict Anti-Cheat Lock", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
 Text(
-"Automatically cancels active 90-minute slot if you switch to other apps for >30 seconds.",
+"Resets active 90-min slot if you leave the app for more than 30 seconds.",
 color = Color.White.copy(alpha = 0.65f),
 fontSize = 12.sp
 )
@@ -404,6 +527,14 @@ strictMode = it
 storage.strictMode = it
 }
 )
+}
+OutlinedButton(
+onClick = {
+context.startActivity(Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS))
+},
+modifier = Modifier.fillMaxWidth()
+) {
+Text("Open Phone DND Settings", color = exam.accentColor, fontWeight = FontWeight.Bold)
 }
 }
 },
@@ -417,70 +548,125 @@ Text("Done", color = Color.Black, fontWeight = FontWeight.Bold)
 }
 )
 }
-// Add Syllabus Topic Dialog
-if (showAddTopicDialog) {
-var subjectText by remember { mutableStateOf("") }
-var topicText by remember { mutableStateOf("") }
+if (showAddChapterDialog) {
+val subjects = exam.chaptersBySubject.keys.toList()
+var chosenSubject by remember { mutableStateOf(subjects.firstOrNull() ?: "Core") }
+var chapterTitle by remember { mutableStateOf("") }
 AlertDialog(
-onDismissRequest = { showAddTopicDialog = false },
+onDismissRequest = { showAddChapterDialog = false },
 containerColor = exam.surfaceCard,
-title = { Text("Add ${exam.title} Syllabus Topic", color = Color.White, fontWeight = FontWeight.Bold) },
+title = { Text("Add Custom Chapter", color = Color.White, fontWeight = FontWeight.Bold) },
 text = {
-Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-OutlinedTextField(
-value = subjectText,
-onValueChange = { subjectText = it },
-label = { Text("Subject (e.g. Polity / Quant)") },
-singleLine = true
+Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+Text("Select Subject:", color = exam.accentColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+Row(
+modifier = Modifier.horizontalScroll(rememberScrollState()),
+horizontalArrangement = Arrangement.spacedBy(6.dp)
+) {
+subjects.forEach { s ->
+val active = s == chosenSubject
+Box(
+modifier = Modifier
+.clip(RoundedCornerShape(8.dp))
+.background(if (active) exam.accentColor else Color.White.copy(alpha = 0.08f))
+.clickable { chosenSubject = s }
+.padding(horizontal = 10.dp, vertical = 6.dp)
+) {
+Text(
+text = s,
+color = if (active) Color.Black else Color.White,
+fontSize = 12.sp,
+fontWeight = FontWeight.Bold
 )
+}
+}
+}
 OutlinedTextField(
-value = topicText,
-onValueChange = { topicText = it },
-label = { Text("Chapter or Micro-Topic") }
+value = chapterTitle,
+onValueChange = { chapterTitle = it },
+placeholder = { Text("Enter exact chapter name") },
+singleLine = true,
+colors = OutlinedTextFieldDefaults.colors(
+focusedTextColor = Color.White,
+unfocusedTextColor = Color.White,
+focusedBorderColor = exam.accentColor
+)
 )
 }
 },
 confirmButton = {
 Button(
 onClick = {
-if (topicText.isNotBlank()) {
-syllabus = storage.addSyllabusTopic(
-exam,
-subjectText.ifBlank { "General" },
-topicText
-)
-showAddTopicDialog = false
+if (chapterTitle.isNotBlank()) {
+chapters = storage.addCustomChapter(exam, chosenSubject, chapterTitle)
+showAddChapterDialog = false
 }
 },
 colors = ButtonDefaults.buttonColors(containerColor = exam.accentColor)
 ) {
-Text("Add Topic", color = Color.Black, fontWeight = FontWeight.Bold)
+Text("Save Chapter", color = Color.Black, fontWeight = FontWeight.Bold)
 }
 },
 dismissButton = {
-TextButton(onClick = { showAddTopicDialog = false }) {
+TextButton(onClick = { showAddChapterDialog = false }) {
 Text("Cancel", color = Color.White.copy(alpha = 0.7f))
 }
 }
 )
 }
-// Active Recall Dialog Upon Genuine 90-Min Completion
+if (showAbortConfirm) {
+AlertDialog(
+onDismissRequest = { showAbortConfirm = false },
+containerColor = exam.surfaceCard,
+title = { Text("Abandon Active 90-Min Slot?", color = Color.White, fontWeight = FontWeight.Bold) },
+text = {
+Text(
+"Stopping midway will discard this 90-minute slot and it won't count toward your Odd-90 rank.",
+color = Color.White.copy(alpha = 0.75f),
+fontSize = 13.sp
+)
+},
+confirmButton = {
+Button(
+onClick = {
+showAbortConfirm = false
+context.startService(Intent(context, TimerForegroundService::class.java).apply {
+action = TimerForegroundService.ACTION_STOP
+})
+},
+colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFEF4444))
+) {
+Text("Abandon Slot", color = Color.White, fontWeight = FontWeight.Bold)
+}
+},
+dismissButton = {
+TextButton(onClick = { showAbortConfirm = false }) {
+Text("Continue Studying", color = exam.accentColor, fontWeight = FontWeight.Bold)
+}
+}
+)
+}
 if (awaitingRecall) {
 AlertDialog(
 onDismissRequest = {},
 containerColor = exam.surfaceCard,
-title = { Text("🏆 90-Min Deep Work Complete!", color = exam.accentColor, fontWeight = FontWeight.Bold) },
+title = { Text("🏆 90-Minute Slot Complete!", color = exam.accentColor, fontWeight = FontWeight.ExtraBold) },
 text = {
 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
 Text(
-"Active Recall Lock: Write 1 key takeaway or concept you mastered in this 90-minute slot.",
+"Active Recall Lock: Write 1 key concept, formula, or takeaway mastered in this 90-minute block.",
 color = Color.White.copy(alpha = 0.85f),
 fontSize = 13.sp
 )
 OutlinedTextField(
 value = recallInput,
 onValueChange = { recallInput = it },
-placeholder = { Text("e.g. Mastered Articles 14-32 & solved 35 PYQs") }
+placeholder = { Text("e.g. Solved 45 PYQs & revised core formulas") },
+colors = OutlinedTextFieldDefaults.colors(
+focusedTextColor = Color.White,
+unfocusedTextColor = Color.White,
+focusedBorderColor = exam.accentColor
+)
 )
 }
 },
@@ -488,14 +674,20 @@ confirmButton = {
 Button(
 onClick = {
 val savedSlots = storage.incrementTodaySlot(
-goal = TimerForegroundService.currentGoal.value.ifBlank { goalInput.ifBlank { "Deep Study Slot" } },
-recall = recallInput.ifBlank { "Completed 90-min deep revision" }
+goal = TimerForegroundService.currentGoal.value.ifBlank {
+goalInput.ifBlank { "Deep Study Slot" }
+},
+recall = recallInput.ifBlank { "Completed 90-minute deep study block" },
+chapterId = TimerForegroundService.activeChapterId.value
 )
 todaySlots = savedSlots
 lifetimeSlots = storage.getTotalLifetimeSlots()
+streakDays = storage.getCurrentStreak()
+chapters = storage.getChapters(exam)
 logs = storage.getRecentLogs()
 recallInput = ""
 goalInput = ""
+selectedChapterId = null
 TimerForegroundService.awaitingRecallDialog.value = false
 TimerForegroundService.triggerMilestoneNotification(context, savedSlots)
 ContextCompat.startForegroundService(
@@ -507,12 +699,11 @@ action = TimerForegroundService.ACTION_START_BREAK
 },
 colors = ButtonDefaults.buttonColors(containerColor = exam.accentColor)
 ) {
-Text("Log & Start 20m Recovery", color = Color.Black, fontWeight = FontWeight.Bold)
+Text("Save & Start 20m Recovery", color = Color.Black, fontWeight = FontWeight.Bold)
 }
 }
 )
 }
-// Target Exam Date Dialog
 if (showDateDialog) {
 AlertDialog(
 onDismissRequest = { showDateDialog = false },
@@ -524,42 +715,298 @@ Text("Format: YYYY-MM-DD", color = Color.White.copy(alpha = 0.65f), fontSize = 1
 OutlinedTextField(
 value = dateText,
 onValueChange = { dateText = it },
-placeholder = { Text("2027-06-15") },
-singleLine = true
+placeholder = { Text("2027-06-20") },
+singleLine = true,
+colors = OutlinedTextFieldDefaults.colors(
+focusedTextColor = Color.White,
+unfocusedTextColor = Color.White,
+focusedBorderColor = exam.accentColor
+)
 )
 }
 },
 confirmButton = {
 Button(
 onClick = {
-storage.examTargetDate = dateText
+storage.examTargetDate = dateText.trim()
 daysLeft = storage.daysUntilExam()
 showDateDialog = false
 },
 colors = ButtonDefaults.buttonColors(containerColor = exam.accentColor)
 ) {
-Text("Update Countdown", color = Color.Black, fontWeight = FontWeight.Bold)
+Text("Save Date", color = Color.Black, fontWeight = FontWeight.Bold)
 }
 }
 )
 }
 }
 @Composable
-fun FocusTimerTab(
+fun AmoledFlipClockOverlay(
+exam: ExamType,
+remainingSec: Long,
+todaySlots: Int,
+isRunning: Boolean,
+isPaused: Boolean,
+isBreak: Boolean,
+goalText: String,
+onTogglePause: () -> Unit,
+onRotateToggle: () -> Unit,
+onClose: () -> Unit
+) {
+val config = LocalConfiguration.current
+val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+val minsStr = "%02d".format(remainingSec / 60)
+val secsStr = "%02d".format(remainingSec % 60)
+Box(
+modifier = Modifier
+.fillMaxSize()
+.background(Color.Black)
+.padding(20.dp)
+) {
+Row(
+modifier = Modifier
+.fillMaxWidth()
+.align(Alignment.TopCenter),
+horizontalArrangement = Arrangement.SpaceBetween,
+verticalAlignment = Alignment.CenterVertically
+) {
+Column(modifier = Modifier.weight(1f)) {
+Text(
+text = if (isBreak) {
+"20-MIN ULTRADIAN RECOVERY"
+} else {
+"${exam.title} • SLOT ${(todaySlots + 1).coerceAtMost(9)}/9"
+},
+color = exam.accentColor.copy(alpha = 0.85f),
+fontSize = 12.sp,
+fontWeight = FontWeight.ExtraBold,
+letterSpacing = 1.5.sp
+)
+Text(
+text = goalText,
+color = Color.White.copy(alpha = 0.5f),
+fontSize = 12.sp,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
+)
+}
+Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+IconButton(
+onClick = onRotateToggle,
+modifier = Modifier
+.size(40.dp)
+.clip(CircleShape)
+.background(Color(0xFF141414))
+) {
+Icon(
+Icons.Default.ScreenRotation,
+contentDescription = "Rotate Portrait/Landscape",
+tint = Color.White.copy(alpha = 0.8f)
+)
+}
+IconButton(
+onClick = onClose,
+modifier = Modifier
+.size(40.dp)
+.clip(CircleShape)
+.background(Color(0xFF141414))
+) {
+Icon(
+Icons.Default.Close,
+contentDescription = "Exit Flip Clock",
+tint = Color.White.copy(alpha = 0.8f)
+)
+}
+}
+}
+if (isLandscape) {
+Row(
+modifier = Modifier.align(Alignment.Center),
+horizontalArrangement = Arrangement.spacedBy(24.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+CalendarFlipCard(
+value = minsStr,
+unitLabel = "MINUTES",
+accentColor = exam.accentColor,
+cardWidth = 220.dp,
+cardHeight = 200.dp,
+digitSize = 104.sp
+)
+Text(
+text = ":",
+color = exam.accentColor.copy(alpha = 0.7f),
+fontSize = 74.sp,
+fontWeight = FontWeight.Black
+)
+CalendarFlipCard(
+value = secsStr,
+unitLabel = "SECONDS",
+accentColor = Color.White,
+cardWidth = 220.dp,
+cardHeight = 200.dp,
+digitSize = 104.sp
+)
+}
+} else {
+Column(
+modifier = Modifier.align(Alignment.Center),
+verticalArrangement = Arrangement.spacedBy(22.dp),
+horizontalAlignment = Alignment.CenterHorizontally
+) {
+CalendarFlipCard(
+value = minsStr,
+unitLabel = "MINUTES",
+accentColor = exam.accentColor,
+cardWidth = 260.dp,
+cardHeight = 215.dp,
+digitSize = 112.sp
+)
+CalendarFlipCard(
+value = secsStr,
+unitLabel = "SECONDS",
+accentColor = Color.White,
+cardWidth = 260.dp,
+cardHeight = 215.dp,
+digitSize = 112.sp
+)
+}
+}
+if (isRunning || isPaused) {
+Row(
+modifier = Modifier
+.align(Alignment.BottomCenter)
+.clip(RoundedCornerShape(50))
+.background(Color(0xFF121212))
+.border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(50))
+.clickable { onTogglePause() }
+.padding(horizontal = 24.dp, vertical = 10.dp),
+verticalAlignment = Alignment.CenterVertically,
+horizontalArrangement = Arrangement.spacedBy(8.dp)
+) {
+Icon(
+imageVector = if (isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+contentDescription = null,
+tint = exam.accentColor,
+modifier = Modifier.size(18.dp)
+)
+Text(
+text = if (isPaused) "RESUME FOCUS" else "PAUSE",
+color = Color.White.copy(alpha = 0.85f),
+fontSize = 12.sp,
+fontWeight = FontWeight.ExtraBold,
+letterSpacing = 1.5.sp
+)
+}
+} else {
+Text(
+text = "TAP ROTATE FOR DESK CLOCK • START SLOT FROM MAIN SCREEN",
+color = Color.White.copy(alpha = 0.35f),
+fontSize = 10.sp,
+fontWeight = FontWeight.Bold,
+letterSpacing = 1.sp,
+modifier = Modifier.align(Alignment.BottomCenter)
+)
+}
+}
+}
+@Composable
+fun CalendarFlipCard(
+value: String,
+unitLabel: String,
+accentColor: Color,
+cardWidth: Dp,
+cardHeight: Dp,
+digitSize: TextUnit
+) {
+val flipRotation = remember { Animatable(0f) }
+LaunchedEffect(value) {
+flipRotation.snapTo(-85f)
+flipRotation.animateTo(
+targetValue = 0f,
+animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+)
+}
+Box(
+modifier = Modifier
+.width(cardWidth)
+.height(cardHeight)
+.graphicsLayer {
+rotationX = flipRotation.value
+cameraDistance = 16f * density
+}
+.clip(RoundedCornerShape(24.dp))
+.background(Color(0xFF0D0D0F))
+.border(1.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(24.dp)),
+contentAlignment = Alignment.Center
+) {
+Box(
+modifier = Modifier
+.fillMaxWidth()
+.fillMaxHeight(0.5f)
+.align(Alignment.TopCenter)
+.background(Color.White.copy(alpha = 0.025f))
+)
+Box(
+modifier = Modifier
+.fillMaxWidth()
+.height(2.dp)
+.background(Color.Black.copy(alpha = 0.85f))
+.align(Alignment.Center)
+)
+Box(
+modifier = Modifier
+.size(width = 6.dp, height = 16.dp)
+.clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
+.background(Color.Black)
+.align(Alignment.CenterStart)
+)
+Box(
+modifier = Modifier
+.size(width = 6.dp, height = 16.dp)
+.clip(RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp))
+.background(Color.Black)
+.align(Alignment.CenterEnd)
+)
+Text(
+text = value,
+color = accentColor,
+fontSize = digitSize,
+fontWeight = FontWeight.Black,
+letterSpacing = 2.sp
+)
+Text(
+text = unitLabel,
+color = Color.White.copy(alpha = 0.35f),
+fontSize = 10.sp,
+fontWeight = FontWeight.ExtraBold,
+letterSpacing = 2.sp,
+modifier = Modifier
+.align(Alignment.BottomCenter)
+.padding(bottom = 12.dp)
+)
+}
+}
+@Composable
+fun FocusEngineTab(
 exam: ExamType,
 language: AppLanguage,
 todaySlots: Int,
+masteryPct: Int,
 remainingSec: Long,
 totalSec: Long,
 isRunning: Boolean,
 isPaused: Boolean,
 isBreak: Boolean,
 goalInput: String,
+selectedChapterId: String?,
 onGoalChange: (String) -> Unit,
 soundMode: SoundMode,
 onSoundChange: (SoundMode) -> Unit,
 strictMode: Boolean,
-onOpenSyllabus: () -> Unit
+onOpenFlipClock: () -> Unit,
+onOpenChapters: () -> Unit,
+onRequestAbort: () -> Unit
 ) {
 val context = LocalContext.current
 val nextOdd = listOf(1, 3, 5, 7, 9).firstOrNull { it > todaySlots } ?: 9
@@ -570,47 +1017,93 @@ modifier = Modifier
 .verticalScroll(rememberScrollState())
 .padding(16.dp),
 horizontalAlignment = Alignment.CenterHorizontally,
-verticalArrangement = Arrangement.spacedBy(18.dp)
+verticalArrangement = Arrangement.spacedBy(14.dp)
 ) {
-// Next Odd Milestone Strip
-Row(
+Card(
+colors = CardDefaults.cardColors(containerColor = exam.primaryColor.copy(alpha = 0.55f)),
+shape = RoundedCornerShape(14.dp),
 modifier = Modifier
 .fillMaxWidth()
-.clip(RoundedCornerShape(14.dp))
-.background(exam.surfaceCard)
-.border(1.dp, exam.accentColor.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
-.padding(horizontal = 14.dp, vertical = 12.dp),
+.border(1.dp, exam.accentColor.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+) {
+Row(
+modifier = Modifier.padding(12.dp),
+verticalAlignment = Alignment.CenterVertically,
+horizontalArrangement = Arrangement.spacedBy(10.dp)
+) {
+Text("🔥", fontSize = 20.sp)
+Column(modifier = Modifier.weight(1f)) {
+Text(
+text = "NEXT TARGET: $nextMilestoneTitle • ${todaySlots * 1.5}h Done Today",
+color = exam.accentColor,
+fontSize = 11.sp,
+fontWeight = FontWeight.ExtraBold
+)
+Text(
+text = exam.getMotivationalCoachMessage(masteryPct, todaySlots, language),
+color = Color.White.copy(alpha = 0.9f),
+fontSize = 12.sp
+)
+}
+}
+}
+Card(
+colors = CardDefaults.cardColors(containerColor = exam.surfaceCard),
+shape = RoundedCornerShape(22.dp),
+modifier = Modifier
+.fillMaxWidth()
+.border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(22.dp))
+) {
+Column(
+modifier = Modifier
+.fillMaxWidth()
+.padding(18.dp),
+horizontalAlignment = Alignment.CenterHorizontally
+) {
+Row(
+modifier = Modifier.fillMaxWidth(),
 horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
 ) {
-Column {
 Text(
-text = if (language == AppLanguage.HINDI) "अगला ऑड माइलस्टोन" else "NEXT ODD MILESTONE",
-color = Color.White.copy(alpha = 0.55f),
-fontSize = 10.sp,
-fontWeight = FontWeight.Bold,
+text = if (isBreak) "20M RECOVERY" else "SLOT ${(todaySlots + 1).coerceAtMost(9)} OF 9",
+color = if (isBreak) Color(0xFF4ADE80) else exam.accentColor,
+fontSize = 12.sp,
+fontWeight = FontWeight.ExtraBold,
 letterSpacing = 1.sp
 )
+Row(
+modifier = Modifier
+.clip(RoundedCornerShape(8.dp))
+.background(Color.Black.copy(alpha = 0.45f))
+.border(1.dp, exam.accentColor.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+.clickable { onOpenFlipClock() }
+.padding(horizontal = 10.dp, vertical = 5.dp),
+verticalAlignment = Alignment.CenterVertically,
+horizontalArrangement = Arrangement.spacedBy(4.dp)
+) {
+Icon(
+Icons.Default.Fullscreen,
+contentDescription = "AMOLED Flip Clock",
+tint = exam.accentColor,
+modifier = Modifier.size(15.dp)
+)
 Text(
-text = nextMilestoneTitle,
+text = "AMOLED Flip Clock",
 color = exam.accentColor,
-fontSize = 14.sp,
-fontWeight = FontWeight.ExtraBold
+fontSize = 11.sp,
+fontWeight = FontWeight.Bold
 )
 }
-Text(
-text = "$todaySlots / 9 Slots (${todaySlots * 1.5}h)",
-color = Color.White,
-fontWeight = FontWeight.Bold,
-fontSize = 13.sp
-)
 }
-// Circular Ultradian Timer Dial
+Spacer(Modifier.height(14.dp))
 Box(
 contentAlignment = Alignment.Center,
 modifier = Modifier
-.size(255.dp)
-.padding(8.dp)
+.size(230.dp)
+.clip(CircleShape)
+.clickable { onOpenFlipClock() }
+.padding(10.dp)
 ) {
 val progress = if (totalSec > 0) remainingSec.toFloat() / totalSec.toFloat() else 1f
 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -619,52 +1112,38 @@ color = Color.White.copy(alpha = 0.08f),
 startAngle = -90f,
 sweepAngle = 360f,
 useCenter = false,
-style = Stroke(width = 14.dp.toPx(), cap = StrokeCap.Round)
+style = Stroke(width = 13.dp.toPx(), cap = StrokeCap.Round)
 )
 drawArc(
-color = if (isBreak) Color(0xFF52B788) else exam.accentColor,
+color = if (isBreak) Color(0xFF4ADE80) else exam.accentColor,
 startAngle = -90f,
 sweepAngle = 360f * progress,
 useCenter = false,
-style = Stroke(width = 14.dp.toPx(), cap = StrokeCap.Round)
+style = Stroke(width = 13.dp.toPx(), cap = StrokeCap.Round)
 )
 }
 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-Text(
-text = when {
-isBreak -> "RECOVERY BREAK"
-isPaused -> "PAUSED"
-isRunning -> "DEEP FOCUS • SLOT ${(todaySlots + 1).coerceAtMost(9)}"
-else -> "SLOT ${(todaySlots + 1).coerceAtMost(9)} READY"
-},
-color = if (isBreak) Color(0xFF52B788) else exam.accentColor,
-fontSize = 11.sp,
-fontWeight = FontWeight.ExtraBold,
-letterSpacing = 1.sp
-)
-Spacer(Modifier.height(4.dp))
 val mins = remainingSec / 60
 val secs = remainingSec % 60
 Text(
 text = "%02d:%02d".format(mins, secs),
 color = Color.White,
-fontSize = 54.sp,
+fontSize = 50.sp,
 fontWeight = FontWeight.Black
 )
 Text(
-text = if (strictMode) "🛡️ Strict Lock Active" else "90-Min Ultradian Cycle",
-color = Color.White.copy(alpha = 0.6f),
-fontSize = 11.sp
+text = when {
+isPaused -> "PAUSED • TAP FOR FLIP"
+isRunning -> "TAP FOR BLACK FLIP CLOCK"
+else -> if (strictMode) "🛡️ STRICT LOCK ON" else "TAP FOR 3D FLIP CLOCK"
+},
+color = exam.accentColor.copy(alpha = 0.8f),
+fontSize = 10.sp,
+fontWeight = FontWeight.Bold
 )
 }
 }
-// Micro-Goal Card + Pick from Syllabus Shortcut
-Card(
-colors = CardDefaults.cardColors(containerColor = exam.surfaceCard),
-shape = RoundedCornerShape(16.dp),
-modifier = Modifier.fillMaxWidth()
-) {
-Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+Spacer(Modifier.height(14.dp))
 if (!isRunning && !isPaused && !isBreak) {
 Row(
 modifier = Modifier.fillMaxWidth(),
@@ -672,30 +1151,32 @@ horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
 ) {
 Text(
-text = "Session Study Target",
+text = "Chapter / Micro-Target",
 color = Color.White,
 fontWeight = FontWeight.Bold,
-fontSize = 14.sp
+fontSize = 13.sp
 )
 Text(
-text = "Pick from Syllabus →",
+text = "Pick Chapter →",
 color = exam.accentColor,
 fontSize = 12.sp,
-fontWeight = FontWeight.Bold,
-modifier = Modifier.clickable { onOpenSyllabus() }
+fontWeight = FontWeight.ExtraBold,
+modifier = Modifier.clickable { onOpenChapters() }
 )
 }
+Spacer(Modifier.height(8.dp))
 OutlinedTextField(
 value = goalInput,
 onValueChange = onGoalChange,
 placeholder = {
 Text(
-"e.g. Laxmikanth Ch-12 or 50 Quant PYQs",
+"Select from Chapters tab or type target...",
 color = Color.White.copy(alpha = 0.45f),
 fontSize = 13.sp
 )
 },
 singleLine = true,
+shape = RoundedCornerShape(12.dp),
 colors = OutlinedTextFieldDefaults.colors(
 focusedTextColor = Color.White,
 unfocusedTextColor = Color.White,
@@ -704,12 +1185,13 @@ unfocusedBorderColor = Color.White.copy(alpha = 0.2f)
 ),
 modifier = Modifier.fillMaxWidth()
 )
+Spacer(Modifier.height(12.dp))
 Button(
 onClick = {
 if (goalInput.isBlank()) {
 Toast.makeText(
 context,
-"Enter a specific study target or pick one from the Syllabus tab!",
+"Pick a chapter or enter your 90-minute study target first!",
 Toast.LENGTH_SHORT
 ).show()
 } else {
@@ -718,6 +1200,7 @@ context,
 Intent(context, TimerForegroundService::class.java).apply {
 action = TimerForegroundService.ACTION_START_STUDY
 putExtra("goal", goalInput.trim())
+putExtra("chapter_id", selectedChapterId)
 }
 )
 }
@@ -739,15 +1222,16 @@ fontSize = 15.sp
 }
 } else {
 Text(
-text = if (isBreak)
-"Hydrate, rest your eyes (20-20-20 rule), and walk around. Avoid social media."
-else
-"Active Target: ${TimerForegroundService.currentGoal.value}",
-color = Color.White,
+text = if (isBreak) {
+"No Reels/Shorts! Hydrate, rest your eyes (20-20-20), and walk for 5 mins."
+} else {
+"Target: ${TimerForegroundService.currentGoal.value}"
+},
+color = Color.White.copy(alpha = 0.9f),
+fontSize = 13.sp,
 fontWeight = FontWeight.SemiBold,
-fontSize = 14.sp,
 textAlign = TextAlign.Center,
-modifier = Modifier.fillMaxWidth()
+modifier = Modifier.padding(bottom = 12.dp)
 )
 Row(
 modifier = Modifier.fillMaxWidth(),
@@ -756,33 +1240,43 @@ horizontalArrangement = Arrangement.spacedBy(10.dp)
 if (!isBreak) {
 Button(
 onClick = {
-val act = if (isPaused) TimerForegroundService.ACTION_RESUME else TimerForegroundService.ACTION_PAUSE
+val act = if (isPaused) {
+TimerForegroundService.ACTION_RESUME
+} else {
+TimerForegroundService.ACTION_PAUSE
+}
 ContextCompat.startForegroundService(
 context,
 Intent(context, TimerForegroundService::class.java).apply { action = act }
 )
 },
 colors = ButtonDefaults.buttonColors(containerColor = exam.accentColor),
+shape = RoundedCornerShape(12.dp),
 modifier = Modifier.weight(1f)
 ) {
 Text(
-text = if (isPaused) "Resume Slot" else "Pause",
+text = if (isPaused) "Resume" else "Pause",
 color = Color.Black,
-fontWeight = FontWeight.Bold
+fontWeight = FontWeight.ExtraBold
 )
 }
 }
 OutlinedButton(
 onClick = {
+if (isBreak) {
 context.startService(Intent(context, TimerForegroundService::class.java).apply {
-action = if (isBreak) TimerForegroundService.ACTION_SKIP_BREAK else TimerForegroundService.ACTION_STOP
+action = TimerForegroundService.ACTION_SKIP_BREAK
 })
+} else {
+onRequestAbort()
+}
 },
+shape = RoundedCornerShape(12.dp),
 modifier = Modifier.weight(1f)
 ) {
 Text(
-text = if (isBreak) "Skip Break" else "Abandon Slot",
-color = Color(0xFFFF6B6B),
+text = if (isBreak) "Skip Break" else "Abandon",
+color = Color(0xFFF87171),
 fontWeight = FontWeight.Bold
 )
 }
@@ -790,22 +1284,21 @@ fontWeight = FontWeight.Bold
 }
 }
 }
-// Offline Procedural Focus Sound Bar
 Card(
 colors = CardDefaults.cardColors(containerColor = exam.surfaceCard),
 shape = RoundedCornerShape(16.dp),
 modifier = Modifier.fillMaxWidth()
 ) {
-Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
 Text(
-text = "🎧 Offline Focus Soundscape",
-color = Color.White.copy(alpha = 0.85f),
+text = "🎧 44.1kHz Pure Focus Soundscape (Offline)",
+color = Color.White,
 fontWeight = FontWeight.Bold,
 fontSize = 13.sp
 )
 Row(
 modifier = Modifier.fillMaxWidth(),
-horizontalArrangement = Arrangement.spacedBy(8.dp)
+horizontalArrangement = Arrangement.spacedBy(6.dp)
 ) {
 SoundMode.entries.forEach { mode ->
 val active = soundMode == mode
@@ -819,10 +1312,12 @@ modifier = Modifier
 contentAlignment = Alignment.Center
 ) {
 Text(
-text = mode.label,
+text = mode.label.trim(),
 color = if (active) Color.Black else Color.White,
-fontSize = 12.sp,
-fontWeight = FontWeight.Bold
+fontSize = 11.sp,
+fontWeight = FontWeight.Bold,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
 )
 }
 }
@@ -832,7 +1327,7 @@ fontWeight = FontWeight.Bold
 }
 }
 @Composable
-fun OddMilestonesTab(exam: ExamType, todaySlots: Int) {
+fun OddRanksLadderTab(exam: ExamType, todaySlots: Int) {
 val oddSlots = listOf(1, 3, 5, 7, 9)
 Column(
 modifier = Modifier
@@ -842,22 +1337,19 @@ modifier = Modifier
 verticalArrangement = Arrangement.spacedBy(12.dp)
 ) {
 Text(
-text = "${exam.title} • Odd-90 Rank Ladder",
+text = "${exam.title} • Odd-90 Rank System",
 color = Color.White,
 fontSize = 18.sp,
 fontWeight = FontWeight.ExtraBold
 )
 Text(
-text = "Each slot equals 90 minutes of uninterrupted deep work. Unlock higher aspirant ranks at 1, 3, 5, 7, and 9 slots daily.",
+text = "Complete 90-minute deep study slots to climb from 901 (1.5h) to 909 (13.5h) daily.",
 color = Color.White.copy(alpha = 0.65f),
-fontSize = 13.sp
+fontSize = 12.sp
 )
-// 9-Slot Visual Progress Bar
 Row(
-modifier = Modifier
-.fillMaxWidth()
-.padding(vertical = 6.dp),
-horizontalArrangement = Arrangement.spacedBy(6.dp)
+modifier = Modifier.fillMaxWidth(),
+horizontalArrangement = Arrangement.spacedBy(5.dp)
 ) {
 for (s in 1..9) {
 val done = todaySlots >= s
@@ -865,8 +1357,8 @@ val isOdd = s % 2 == 1
 Box(
 modifier = Modifier
 .weight(1f)
-.height(28.dp)
-.clip(RoundedCornerShape(6.dp))
+.height(30.dp)
+.clip(RoundedCornerShape(7.dp))
 .background(
 when {
 done && isOdd -> exam.accentColor
@@ -878,7 +1370,7 @@ contentAlignment = Alignment.Center
 ) {
 Text(
 text = if (isOdd) "90$s" else "$s",
-color = if (done && isOdd) Color.Black else Color.White.copy(alpha = 0.75f),
+color = if (done && isOdd) Color.Black else Color.White.copy(alpha = 0.8f),
 fontSize = 10.sp,
 fontWeight = FontWeight.ExtraBold
 )
@@ -896,9 +1388,9 @@ shape = RoundedCornerShape(16.dp),
 modifier = Modifier
 .fillMaxWidth()
 .border(
-width = 1.dp,
-color = if (unlocked) exam.accentColor else Color.White.copy(alpha = 0.08f),
-shape = RoundedCornerShape(16.dp)
+1.dp,
+if (unlocked) exam.accentColor else Color.White.copy(alpha = 0.08f),
+RoundedCornerShape(16.dp)
 )
 ) {
 Row(
@@ -908,16 +1400,16 @@ modifier = Modifier
 horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
 ) {
-Column(modifier = Modifier.weight(1f)) {
+Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
 Text(
 text = info.first,
 color = if (unlocked) exam.accentColor else Color.White,
 fontWeight = FontWeight.ExtraBold,
-fontSize = 16.sp
+fontSize = 15.sp
 )
-Spacer(Modifier.height(2.dp))
+Spacer(Modifier.height(3.dp))
 Text(
-text = "${info.second} (90m × $req)",
+text = "${info.second} • (90m × $req)",
 color = Color.White.copy(alpha = 0.65f),
 fontSize = 12.sp
 )
@@ -926,15 +1418,14 @@ Box(
 modifier = Modifier
 .clip(RoundedCornerShape(8.dp))
 .background(
-if (unlocked) Color(0xFF52B788).copy(alpha = 0.2f)
+if (unlocked) Color(0xFF4ADE80).copy(alpha = 0.2f)
 else Color.White.copy(alpha = 0.06f)
 )
 .padding(horizontal = 10.dp, vertical = 6.dp)
-
 ) {
 Text(
 text = if (unlocked) "UNLOCKED" else "LOCKED",
-color = if (unlocked) Color(0xFF80ED99) else Color.White.copy(alpha = 0.45f),
+color = if (unlocked) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.45f),
 fontSize = 11.sp,
 fontWeight = FontWeight.ExtraBold
 )
@@ -945,58 +1436,65 @@ fontWeight = FontWeight.ExtraBold
 }
 }
 @Composable
-fun SyllabusTrackerTab(
+fun SmartChapterTrackerTab(
 exam: ExamType,
-topics: List<SyllabusTopic>,
-onToggle: (String) -> Unit,
-onDelete: (String) -> Unit,
-onStudyTopic: (String) -> Unit
+language: AppLanguage,
+todaySlots: Int,
+chapters: List<ChapterProgress>,
+overallMasteryPct: Int,
+onToggleStage: (String, Int) -> Unit,
+onLaunchChapterSlot: (ChapterProgress) -> Unit
 ) {
-val completedCount = topics.count { it.completed }
-val totalCount = topics.size.coerceAtLeast(1)
-val pct = ((completedCount * 100f) / totalCount).toInt()
+val subjects = remember(exam, chapters) {
+chapters.map { it.subject }.distinct()
+}
+var selectedSubject by remember(exam) { mutableStateOf(subjects.firstOrNull() ?: "") }
+var filterMode by remember { mutableIntStateOf(0) }
+val fullyMasteredChapters = chapters.count { it.isFullyMastered }
+val pyqDoneChapters = chapters.count { it.pyqDone }
 Column(
 modifier = Modifier
 .fillMaxSize()
 .verticalScroll(rememberScrollState())
 .padding(16.dp)
-.padding(bottom = 68.dp),
+.padding(bottom = 72.dp),
 verticalArrangement = Arrangement.spacedBy(12.dp)
 ) {
-// Syllabus Mastery Progress Card
 Card(
 colors = CardDefaults.cardColors(containerColor = exam.primaryColor),
 shape = RoundedCornerShape(18.dp),
-modifier = Modifier.fillMaxWidth()
+modifier = Modifier
+.fillMaxWidth()
+.border(1.dp, exam.accentColor.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
 ) {
-Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
 Row(
 modifier = Modifier.fillMaxWidth(),
 horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
 ) {
-Column {
+Column(modifier = Modifier.weight(1f)) {
 Text(
-text = "${exam.title} Syllabus Mastery",
+text = "${exam.title} 4-Stage Chapter Mastery",
 color = Color.White,
 fontWeight = FontWeight.ExtraBold,
 fontSize = 16.sp
 )
 Text(
-text = "$completedCount of ${topics.size} Modules Completed",
-color = Color.White.copy(alpha = 0.7f),
+text = "$fullyMasteredChapters/${chapters.size} Fully Mastered • $pyqDoneChapters PYQ Practiced",
+color = Color.White.copy(alpha = 0.78f),
 fontSize = 12.sp
 )
 }
 Text(
-text = "$pct%",
+text = "$overallMasteryPct%",
 color = exam.accentColor,
 fontSize = 26.sp,
 fontWeight = FontWeight.Black
 )
 }
 LinearProgressIndicator(
-progress = { completedCount.toFloat() / totalCount.toFloat() },
+progress = { overallMasteryPct / 100f },
 color = exam.accentColor,
 trackColor = Color.White.copy(alpha = 0.15f),
 modifier = Modifier
@@ -1004,73 +1502,165 @@ modifier = Modifier
 .height(8.dp)
 .clip(RoundedCornerShape(4.dp))
 )
-}
-}
-val grouped = topics.groupBy { it.subject }
-grouped.forEach { (subject, subjectTopics) ->
 Text(
-text = subject.uppercase(),
+text = exam.getMotivationalCoachMessage(overallMasteryPct, todaySlots, language),
 color = exam.accentColor,
-fontSize = 12.sp,
-fontWeight = FontWeight.ExtraBold,
-letterSpacing = 1.sp,
-modifier = Modifier.padding(top = 6.dp)
+fontSize = 11.sp,
+fontWeight = FontWeight.SemiBold
 )
-subjectTopics.forEach { item ->
-Card(
-colors = CardDefaults.cardColors(containerColor = exam.surfaceCard),
-shape = RoundedCornerShape(14.dp),
-modifier = Modifier.fillMaxWidth()
-) {
+}
+}
 Row(
-modifier = Modifier
-.fillMaxWidth()
-.padding(horizontal = 10.dp, vertical = 8.dp),
-verticalAlignment = Alignment.CenterVertically
+modifier = Modifier.horizontalScroll(rememberScrollState()),
+horizontalArrangement = Arrangement.spacedBy(8.dp)
 ) {
-Checkbox(
-checked = item.completed,
-onCheckedChange = { onToggle(item.id) },
-colors = CheckboxDefaults.colors(
-checkedColor = exam.accentColor,
-checkmarkColor = Color.Black
-)
-)
-Text(
-text = item.topic,
-color = if (item.completed) Color.White.copy(alpha = 0.45f) else Color.White,
-textDecoration = if (item.completed) TextDecoration.LineThrough else TextDecoration.None,
-fontSize = 14.sp,
-fontWeight = FontWeight.Medium,
-maxLines = 2,
-overflow = TextOverflow.Ellipsis,
-modifier = Modifier
-.weight(1f)
-.padding(horizontal = 6.dp)
-)
-if (!item.completed) {
+subjects.forEach { subj ->
+val subjectChapters = chapters.filter { it.subject == subj }
+val subjPct = if (subjectChapters.isEmpty()) 0 else {
+(subjectChapters.sumOf { it.stageCount } * 100) / (subjectChapters.size * 4)
+}
+val active = subj == selectedSubject
 Box(
 modifier = Modifier
-.clip(RoundedCornerShape(8.dp))
+.clip(RoundedCornerShape(10.dp))
+.background(if (active) exam.accentColor else exam.surfaceCard)
+.border(1.dp, exam.accentColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+.clickable { selectedSubject = subj }
+.padding(horizontal = 12.dp, vertical = 8.dp)
+) {
+Text(
+text = "$subj ($subjPct%)",
+color = if (active) Color.Black else Color.White,
+fontWeight = FontWeight.Bold,
+fontSize = 12.sp
+)
+}
+}
+}
+Row(
+modifier = Modifier.fillMaxWidth(),
+horizontalArrangement = Arrangement.spacedBy(8.dp)
+) {
+val filters = listOf("All Chapters" to 0, "Needs Work" to 1, "100% Mastered" to 2)
+filters.forEach { (label, idx) ->
+val active = filterMode == idx
+Box(
+modifier = Modifier
+.weight(1f)
+.clip(RoundedCornerShape(9.dp))
+.background(if (active) Color.White.copy(alpha = 0.16f) else exam.surfaceCard)
+.clickable { filterMode = idx }
+.padding(vertical = 7.dp),
+contentAlignment = Alignment.Center
+) {
+Text(
+text = label,
+color = if (active) exam.accentColor else Color.White.copy(alpha = 0.65f),
+fontSize = 11.sp,
+fontWeight = FontWeight.Bold
+)
+}
+}
+}
+val visibleChapters = chapters
+.filter { it.subject == selectedSubject }
+.filter {
+when (filterMode) {
+1 -> !it.isFullyMastered
+2 -> it.isFullyMastered
+else -> true
+}
+}
+visibleChapters.forEach { item ->
+Card(
+colors = CardDefaults.cardColors(containerColor = exam.surfaceCard),
+shape = RoundedCornerShape(16.dp),
+modifier = Modifier
+.fillMaxWidth()
+.border(
+width = 1.dp,
+color = if (item.isFullyMastered) Color(0xFF4ADE80).copy(alpha = 0.5f)
+else Color.White.copy(alpha = 0.07f),
+shape = RoundedCornerShape(16.dp)
+)
+) {
+Column(
+modifier = Modifier
+.fillMaxWidth()
+.padding(14.dp),
+verticalArrangement = Arrangement.spacedBy(10.dp)
+) {
+Row(
+modifier = Modifier.fillMaxWidth(),
+horizontalArrangement = Arrangement.SpaceBetween,
+verticalAlignment = Alignment.CenterVertically
+) {
+Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+Text(
+text = item.chapter,
+color = Color.White,
+fontWeight = FontWeight.Bold,
+fontSize = 14.sp
+)
+val slotTag = if (item.slotsInvested > 0) {
+"${item.masteryPercent}% Mastered • ${item.slotsInvested} × 90m Slots (${item.slotsInvested * 1.5}h)"
+} else {
+"${item.masteryPercent}% Mastered • Tap pills below as you progress"
+}
+Text(
+text = slotTag,
+color = if (item.isFullyMastered) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.55f),
+fontSize = 11.sp
+)
+}
+Box(
+modifier = Modifier
+.clip(RoundedCornerShape(9.dp))
 .background(exam.accentColor.copy(alpha = 0.18f))
-.clickable { onStudyTopic("${item.subject}: ${item.topic}") }
+.border(1.dp, exam.accentColor.copy(alpha = 0.6f), RoundedCornerShape(9.dp))
+.clickable { onLaunchChapterSlot(item) }
 .padding(horizontal = 10.dp, vertical = 6.dp)
 ) {
 Text(
-text = "Focus ▶",
+text = "Focus 90m ▶",
 color = exam.accentColor,
 fontSize = 11.sp,
 fontWeight = FontWeight.ExtraBold
 )
 }
 }
-IconButton(onClick = { onDelete(item.id) }) {
-Icon(
-Icons.Default.DeleteOutline,
-contentDescription = "Delete",
-tint = Color.White.copy(alpha = 0.4f)
+Row(
+modifier = Modifier.fillMaxWidth(),
+horizontalArrangement = Arrangement.spacedBy(6.dp)
+) {
+StagePill(
+label = "Theory",
+done = item.theoryDone,
+accent = exam.accentColor,
+modifier = Modifier.weight(1f),
+onClick = { onToggleStage(item.id, 0) }
 )
-}
+StagePill(
+label = "PYQ Set",
+done = item.pyqDone,
+accent = exam.accentColor,
+modifier = Modifier.weight(1f),
+onClick = { onToggleStage(item.id, 1) }
+)
+StagePill(
+label = "Rev 1",
+done = item.rev1Done,
+accent = exam.accentColor,
+modifier = Modifier.weight(1f),
+onClick = { onToggleStage(item.id, 2) }
+)
+StagePill(
+label = "Rev 2",
+done = item.rev2Done,
+accent = Color(0xFF4ADE80),
+modifier = Modifier.weight(1f),
+onClick = { onToggleStage(item.id, 3) }
+)
 }
 }
 }
@@ -1078,15 +1668,48 @@ tint = Color.White.copy(alpha = 0.4f)
 }
 }
 @Composable
-fun AnalyticsAndLogsTab(
+fun StagePill(
+label: String,
+done: Boolean,
+accent: Color,
+modifier: Modifier = Modifier,
+onClick: () -> Unit
+) {
+Box(
+modifier = modifier
+.clip(RoundedCornerShape(8.dp))
+.background(if (done) accent else Color.White.copy(alpha = 0.06f))
+.border(
+1.dp,
+if (done) accent else Color.White.copy(alpha = 0.12f),
+RoundedCornerShape(8.dp)
+)
+.clickable { onClick() }
+.padding(vertical = 7.dp),
+contentAlignment = Alignment.Center
+) {
+Text(
+text = if (done) "✓ $label" else label,
+color = if (done) Color.Black else Color.White.copy(alpha = 0.72f),
+fontSize = 11.sp,
+fontWeight = FontWeight.Bold,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
+)
+}
+}
+@Composable
+fun AnalyticsTab(
 exam: ExamType,
 storage: Storage,
 todaySlots: Int,
 lifetimeSlots: Int,
-syllabus: List<SyllabusTopic>,
+streakDays: Int,
+overallMasteryPct: Int,
+chapters: List<ChapterProgress>,
 logs: List<SlotLog>
 ) {
-val syllabusPct = if (syllabus.isEmpty()) 0 else (syllabus.count { it.completed } * 100) / syllabus.size
+val masteredCount = chapters.count { it.isFullyMastered }
 Column(
 modifier = Modifier
 .fillMaxSize()
@@ -1094,34 +1717,32 @@ modifier = Modifier
 .padding(16.dp),
 verticalArrangement = Arrangement.spacedBy(14.dp)
 ) {
-// KPI Summary Cards
 Row(
 modifier = Modifier.fillMaxWidth(),
 horizontalArrangement = Arrangement.spacedBy(10.dp)
 ) {
-StatCard(
-title = "Today's Hours",
-value = "${todaySlots * 1.5}h",
-sub = "$todaySlots / 9 Slots",
+MetricCard(
+title = "Streak",
+value = "${streakDays}d",
+sub = "Today: ${todaySlots * 1.5}h",
 exam = exam,
 modifier = Modifier.weight(1f)
 )
-StatCard(
-title = "Total Deep Hrs",
+MetricCard(
+title = "Deep Hours",
 value = "${lifetimeSlots * 1.5}h",
-sub = "$lifetimeSlots Lifetime Slots",
+sub = "$lifetimeSlots Slots Done",
 exam = exam,
 modifier = Modifier.weight(1f)
 )
-StatCard(
-title = "Syllabus Done",
-value = "$syllabusPct%",
-sub = "${syllabus.count { it.completed }}/${syllabus.size} Topics",
+MetricCard(
+title = "Mastery",
+value = "$overallMasteryPct%",
+sub = "$masteredCount/${chapters.size} Full",
 exam = exam,
 modifier = Modifier.weight(1f)
 )
 }
-// 28-Day GitHub-Style 90x Consistency Grid
 Card(
 colors = CardDefaults.cardColors(containerColor = exam.surfaceCard),
 shape = RoundedCornerShape(16.dp),
@@ -1129,7 +1750,7 @@ modifier = Modifier.fillMaxWidth()
 ) {
 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
 Text(
-text = "28-Day Odd-90 Consistency Grid",
+text = "28-Day Odd-90 Consistency Matrix",
 color = Color.White,
 fontWeight = FontWeight.Bold,
 fontSize = 15.sp
@@ -1140,28 +1761,29 @@ modifier = Modifier.fillMaxWidth(),
 horizontalArrangement = Arrangement.spacedBy(8.dp)
 ) {
 for (dayOffset in 6 downTo 0) {
-val totalDaysAgo = week * 7 + dayOffset
-val d = LocalDate.now().minusDays(totalDaysAgo.toLong())
-val s = if (totalDaysAgo == 0) todaySlots else storage.getSlotsForDate(d)
+val daysAgo = week * 7 + dayOffset
+val d = LocalDate.now().minusDays(daysAgo.toLong())
+val s = if (daysAgo == 0) todaySlots else storage.getSlotsForDate(d)
+val oddDisplay = if (s % 2 == 0 && s > 0) s - 1 else s
 val cellColor = when {
 s >= 7 -> exam.accentColor
-s >= 3 -> exam.accentColor.copy(alpha = 0.6f)
+s >= 3 -> exam.accentColor.copy(alpha = 0.65f)
 s >= 1 -> exam.primaryColor
 else -> Color.White.copy(alpha = 0.06f)
 }
 Box(
 modifier = Modifier
 .weight(1f)
-.height(32.dp)
+.height(34.dp)
 .clip(RoundedCornerShape(8.dp))
 .background(cellColor),
 contentAlignment = Alignment.Center
 ) {
 Text(
-text = if (s > 0) "90s" else "${d.dayOfMonth}",
-color = if (s >= 3) Color.Black else Color.White.copy(alpha = 0.55f),
+text = if (s > 0) "90$oddDisplay" else "${d.dayOfMonth}",
+color = if (s >= 3) Color.Black else Color.White.copy(alpha = 0.65f),
 fontSize = 10.sp,
-fontWeight = FontWeight.Bold
+fontWeight = FontWeight.ExtraBold
 )
 }
 }
@@ -1169,7 +1791,6 @@ fontWeight = FontWeight.Bold
 }
 }
 }
-// Active Recall Study Journal
 Card(
 colors = CardDefaults.cardColors(containerColor = exam.surfaceCard),
 shape = RoundedCornerShape(16.dp),
@@ -1184,7 +1805,7 @@ fontSize = 15.sp
 )
 if (logs.isEmpty()) {
 Text(
-text = "Complete your first genuine 90-minute slot to log your active recall notes here.",
+text = "Complete your first genuine 90-minute slot to build your personal revision journal.",
 color = Color.White.copy(alpha = 0.55f),
 fontSize = 13.sp
 )
@@ -1194,19 +1815,23 @@ Column(
 modifier = Modifier
 .fillMaxWidth()
 .clip(RoundedCornerShape(12.dp))
-.background(Color.White.copy(alpha = 0.04f))
+.background(Color.White.copy(alpha = 0.05f))
 .padding(12.dp),
 verticalArrangement = Arrangement.spacedBy(4.dp)
 ) {
 Row(
 modifier = Modifier.fillMaxWidth(),
-horizontalArrangement = Arrangement.SpaceBetween
+horizontalArrangement = Arrangement.SpaceBetween,
+verticalAlignment = Alignment.CenterVertically
 ) {
 Text(
 text = "Slot #${item.slotNumber} • ${item.goal}",
 color = exam.accentColor,
 fontWeight = FontWeight.Bold,
-fontSize = 13.sp
+fontSize = 13.sp,
+modifier = Modifier.weight(1f).padding(end = 8.dp),
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
 )
 Text(
 text = item.date,
@@ -1215,7 +1840,7 @@ fontSize = 11.sp
 )
 }
 Text(
-text = "Mastered: ${item.recallNote}",
+text = "Recall: ${item.recallNote}",
 color = Color.White.copy(alpha = 0.85f),
 fontSize = 12.sp
 )
@@ -1227,16 +1852,21 @@ fontSize = 12.sp
 }
 }
 @Composable
-fun StatCard(title: String, value: String, sub: String, exam: ExamType, modifier: Modifier = Modifier) {
+fun MetricCard(title: String, value: String, sub: String, exam: ExamType, modifier: Modifier = Modifier) {
 Card(
 colors = CardDefaults.cardColors(containerColor = exam.surfaceCard),
 shape = RoundedCornerShape(14.dp),
-modifier = modifier
+modifier = modifier.border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(14.dp))
 ) {
-Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-Text(title, color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
-Text(value, color = exam.accentColor, fontSize = 20.sp, fontWeight = FontWeight.Black)
-Text(sub, color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
+Column(
+modifier = Modifier
+.fillMaxWidth()
+.padding(12.dp),
+verticalArrangement = Arrangement.spacedBy(2.dp)
+) {
+Text(title, color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, maxLines = 1)
+Text(value, color = exam.accentColor, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1)
+Text(sub, color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 }
 }
