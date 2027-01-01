@@ -2,10 +2,29 @@ package com.sankalp90.app
 
 import androidx.compose.ui.graphics.Color
 
+// Clean Neutral Obsidian UI Palette (YPT / Linear Pro Style — No Swamp Backgrounds!)
+object ProTheme {
+    val BgCanvas = Color(0xFF0A0C10)
+    val CardSurface = Color(0xFF131720)
+    val CardElevated = Color(0xFF1A202C)
+    val SubtleBorder = Color(0xFF252D3D)
+    val TextPrimary = Color(0xFFF8FAFC)
+    val TextSecondary = Color(0xFF94A3B8)
+    val TextMuted = Color(0xFF64748B)
+    val SuccessGreen = Color(0xFF10B981)
+}
+
 enum class AppLanguage(val label: String) {
     ENGLISH("English"),
     HINGLISH("Hinglish"),
     HINDI("हिंदी")
+}
+
+enum class StudyModeTag(val label: String) {
+    THEORY("Concept / Lecture"),
+    PYQ("PYQ / Numericals"),
+    REVISION("NCERT / Notes Rev"),
+    MOCK("Mock & Analysis")
 }
 
 data class ChapterProgress(
@@ -30,352 +49,405 @@ data class ChapterProgress(
 
 enum class ExamType(
     val title: String,
-    val subtitle: String,
-    val primaryColor: Color,
-    val surfaceCard: Color,
+    val badgeTag: String,
     val accentColor: Color,
-    val bgDark: Color,
+    val softTint: Color,
     val milestones: Map<Int, Pair<String, String>>,
     val chaptersBySubject: Map<String, List<String>>
 ) {
+    NEET_UG(
+        title = "NEET UG",
+        badgeTag = "NTA Updated Syllabus • MBBS Track",
+        accentColor = Color(0xFF10B981),
+        softTint = Color(0xFF064E3B),
+        milestones = mapOf(
+            1 to ("901 • NCERT Ignition" to "1.5h • Line-by-Line Clarity"),
+            3 to ("903 • Biology 360 Flow" to "4.5h • Diagram & Fact Command"),
+            5 to ("905 • Physics Numerical Pro" to "7.5h • Speed & Accuracy"),
+            7 to ("907 • Stethoscope Earned" to "10.5h • Govt Medical Seat Zone"),
+            9 to ("909 • AIIMS Delhi Apron" to "13.5h • Top 100 AIR Peak")
+        ),
+        // COMPLETE OFFICIAL NTA UPDATED NEET SYLLABUS (72 Individual Unmerged Chapters!)
+        chaptersBySubject = mapOf(
+            "Biology" to listOf(
+                "1. The Living World",
+                "2. Biological Classification",
+                "3. Plant Kingdom",
+                "4. Animal Kingdom",
+                "5. Morphology of Flowering Plants",
+                "6. Anatomy of Flowering Plants",
+                "7. Structural Organisation in Animals",
+                "8. Cell: The Unit of Life",
+                "9. Biomolecules",
+                "10. Cell Cycle and Cell Division",
+                "11. Photosynthesis in Higher Plants",
+                "12. Respiration in Plants",
+                "13. Plant Growth and Development",
+                "14. Breathing and Exchange of Gases",
+                "15. Body Fluids and Circulation",
+                "16. Excretory Products and their Elimination",
+                "17. Locomotion and Movement",
+                "18. Neural Control and Coordination",
+                "19. Chemical Coordination and Integration",
+                "20. Sexual Reproduction in Flowering Plants",
+                "21. Human Reproduction",
+                "22. Reproductive Health",
+                "23. Principles of Inheritance and Variation",
+                "24. Molecular Basis of Inheritance",
+                "25. Evolution",
+                "26. Human Health and Disease",
+                "27. Microbes in Human Welfare",
+                "28. Biotechnology: Principles and Processes",
+                "29. Biotechnology and its Applications",
+                "30. Organisms and Populations",
+                "31. Ecosystem",
+                "32. Biodiversity and Conservation"
+            ),
+            "Physics" to listOf(
+                "1. Physics and Measurement (Units & Errors)",
+                "2. Kinematics (Motion in 1D & 2D)",
+                "3. Laws of Motion & Friction",
+                "4. Work, Energy and Power",
+                "5. Rotational Motion & Centre of Mass",
+                "6. Gravitation",
+                "7. Mechanical Properties of Solids & Fluids",
+                "8. Thermal Properties & Thermodynamics",
+                "9. Kinetic Theory of Gases",
+                "10. Oscillations (SHM)",
+                "11. Waves",
+                "12. Electrostatics & Electric Field",
+                "13. Electrostatic Potential and Capacitance",
+                "14. Current Electricity",
+                "15. Moving Charges and Magnetism",
+                "16. Magnetism and Matter",
+                "17. Electromagnetic Induction & AC",
+                "18. Electromagnetic Waves",
+                "19. Ray Optics and Optical Instruments",
+                "20. Wave Optics",
+                "21. Dual Nature of Radiation and Matter",
+                "22. Atoms and Nuclei",
+                "23. Semiconductor Electronics"
+            ),
+            "Chemistry" to listOf(
+                "1. Some Basic Concepts of Chemistry (Mole)",
+                "2. Structure of Atom",
+                "3. Classification of Elements & Periodicity",
+                "4. Chemical Bonding and Molecular Structure",
+                "5. Chemical Thermodynamics",
+                "6. Chemical & Ionic Equilibrium",
+                "7. Redox Reactions",
+                "8. Solutions",
+                "9. Electrochemistry",
+                "10. Chemical Kinetics",
+                "11. p-Block Elements (NTA Scope)",
+                "12. d- and f-Block Elements",
+                "13. Coordination Compounds",
+                "14. Purification & Basic Principles of Organic (GOC)",
+                "15. Hydrocarbons",
+                "16. Haloalkanes and Haloarenes",
+                "17. Alcohols, Phenols and Ethers",
+                "18. Aldehydes, Ketones and Carboxylic Acids",
+                "19. Organic Compounds Containing Nitrogen (Amines)",
+                "20. Biomolecules & Practical Chemistry"
+            )
+        )
+    ),
+
     UPSC(
         title = "UPSC CSE",
-        subtitle = "IAS / IPS • LBSNAA Mussoorie Track",
-        primaryColor = Color(0xFF162B4D),
-        surfaceCard = Color(0xFF0F1B31),
+        badgeTag = "IAS / IPS • LBSNAA Track",
         accentColor = Color(0xFFF59E0B),
-        bgDark = Color(0xFF070D18),
+        softTint = Color(0xFF451A03),
         milestones = mapOf(
-            1 to ("901 • Prelims Spark" to "1.5 Hrs • Foundation Ignited"),
-            3 to ("903 • CSAT Qualifier" to "4.5 Hrs • Serious Aspirant Zone"),
-            5 to ("905 • Mains Answer Pro" to "7.5 Hrs • GS Mastery Flow"),
-            7 to ("907 • Dholpur Interview" to "10.5 Hrs • Board Ready"),
-            9 to ("909 • AIR-1 LBSNAA" to "13.5 Hrs • Ultimate IAS Grind")
+            1 to ("901 • Prelims Spark" to "1.5h • Foundation Ignited"),
+            3 to ("903 • CSAT Qualifier" to "4.5h • Serious Aspirant Zone"),
+            5 to ("905 • Mains Answer Pro" to "7.5h • GS Mastery Flow"),
+            7 to ("907 • Dholpur Board" to "10.5h • Interview Ready"),
+            9 to ("909 • AIR-1 LBSNAA" to "13.5h • Peak IAS Discipline")
         ),
         chaptersBySubject = mapOf(
             "Polity" to listOf(
-                "Historical Background & Making of Constitution",
-                "Preamble, Union & Citizenship",
-                "Fundamental Rights (Art 12-35)",
-                "DPSP & Fundamental Duties",
-                "President, VP, PM & Council of Ministers",
-                "Parliament: Lok Sabha & Rajya Sabha",
-                "Supreme Court & High Courts",
-                "Panchayati Raj & Municipalities",
-                "Constitutional & Non-Constitutional Bodies"
+                "1. Historical Underpinnings & Making of Constitution",
+                "2. Salient Features & Preamble",
+                "3. Union, Territory & Citizenship",
+                "4. Fundamental Rights (Art 12-35)",
+                "5. DPSP & Fundamental Duties",
+                "6. Amendment & Basic Structure Doctrine",
+                "7. President, Vice-President & Governor",
+                "8. Prime Minister, CM & Council of Ministers",
+                "9. Parliament: Working, Committees & Bills",
+                "10. State Legislature",
+                "11. Supreme Court, High Courts & Judicial Review",
+                "12. Federalism, Centre-State & Inter-State Relations",
+                "13. Emergency Provisions",
+                "14. Panchayati Raj & Municipalities",
+                "15. Election Commission, CAG, UPSC & Finance Comm."
             ),
             "History" to listOf(
-                "Indus Valley & Vedic Civilization",
-                "Buddhism, Jainism & Mauryan Empire",
-                "Gupta Era & South Indian Kingdoms",
-                "Revolt of 1857 & Socio-Religious Reforms",
-                "INC Moderate & Extremist Phase (1885-1915)",
-                "Gandhian Era: Non-Cooperation to Quit India",
-                "Governor Generals & Constitutional Acts"
+                "1. Indus Valley Civilization & Vedic Age",
+                "2. Buddhism, Jainism & Mahajanapadas",
+                "3. Mauryan & Post-Mauryan Empires",
+                "4. Gupta Age & Sangam Literature",
+                "5. Indian Architecture, Paintings & Performing Arts",
+                "6. Advent of Europeans & British Expansion",
+                "7. Revolt of 1857 & Peasant/Tribal Movements",
+                "8. Socio-Religious Reform Movements",
+                "9. Moderate, Extremist & Swadeshi Phase",
+                "10. Gandhian Mass Movements (1917-1942)",
+                "11. INA, Cabinet Mission & Independence"
             ),
             "Geography" to listOf(
-                "Geomorphology & Interior of Earth",
-                "Climatology, Cyclones & Jet Streams",
-                "Oceanography: Currents & Tides",
-                "Indian Physiography & Drainage System",
-                "Indian Monsoon, Soils & Natural Vegetation",
-                "Minerals, Agriculture & Cropping Patterns"
+                "1. Interior of Earth, Rocks & Plate Tectonics",
+                "2. Landforms: Fluvial, Glacial, Karst & Aeolian",
+                "3. Atmosphere, Insolation, Winds & Cyclones",
+                "4. Ocean Relief, Salinity, Tides & Currents",
+                "5. Physiographic Divisions of India",
+                "6. Himalayan & Peninsular River Systems",
+                "7. Indian Monsoon, El-Nino & Climatic Regions",
+                "8. Natural Vegetation & Soil Types of India",
+                "9. Agriculture, Minerals & Industrial Corridors"
             ),
-            "Economy" to listOf(
-                "National Income, GDP & Growth",
-                "RBI, Monetary Policy & Banking Reforms",
-                "Inflation, Fiscal Policy & Union Budget",
-                "Balance of Payments & External Sector",
-                "Agriculture Subsidies, MSP & Food Processing"
+            "Economy & Env" to listOf(
+                "1. National Income Accounting & GDP",
+                "2. Money, Banking, RBI & Monetary Policy",
+                "3. Government Budgeting, Fiscal Deficit & Taxation",
+                "4. Balance of Payments, WTO & Forex",
+                "5. Agriculture, MSP, PDS & Food Processing",
+                "6. Infrastructure, Inclusive Growth & NITI Aayog",
+                "7. Ecology, Terrestrial & Aquatic Ecosystems",
+                "8. Biodiversity Hotspots, Protected Areas & Acts",
+                "9. Climate Change, COP Summits & Pollution"
             )
         )
     ),
+
     SSC_CGL(
         title = "SSC CGL",
-        subtitle = "3-Star Inspector & ASO Track",
-        primaryColor = Color(0xFF0B4F6C),
-        surfaceCard = Color(0xFF0D222E),
+        badgeTag = "Tier 1 + 2 • 3-Star Inspector Track",
         accentColor = Color(0xFF38BDF8),
-        bgDark = Color(0xFF061118),
+        softTint = Color(0xFF0C4A6E),
         milestones = mapOf(
-            1 to ("901 • Tier-1 Ignition" to "1.5 Hrs • Speed Math Ready"),
-            3 to ("903 • Quant Strategist" to "4.5 Hrs • Accuracy Locked"),
-            5 to ("905 • Inspector Track" to "7.5 Hrs • Tier-2 Merit Zone"),
-            7 to ("907 • ASO in MEA" to "10.5 Hrs • Top 500 Ranker"),
-            9 to ("909 • 3-Star Income Tax" to "13.5 Hrs • Uniform Confirmed")
-        ),
-        chaptersBySubject = mapOf(
-            "Quant" to listOf(
-                "Percentage",
-                "Ratio, Proportion & Partnership",
-                "Profit, Loss & Discount",
-                "Simple & Compound Interest",
-                "Time & Work + Pipes & Cisterns",
-                "Time, Speed & Distance + Boat/Train",
-                "Number System, HCF & LCM",
-                "Algebra & Surds/Indices",
-                "Geometry (Lines, Triangles, Circles)",
-                "Mensuration 2D & 3D",
-                "Trigonometry & Height-Distance"
-            ),
-            "English" to listOf(
-                "Subject-Verb Agreement & Tenses",
-                "Prepositions, Conjunctions & Articles",
-                "Active-Passive Voice",
-                "Direct-Indirect Narration",
-                "One Word Substitution (Blackbook)",
-                "Idioms & Phrases (PYQ Set)",
-                "Synonyms & Antonyms",
-                "Cloze Test & Para Jumbles"
-            ),
-            "Reasoning" to listOf(
-                "Number & Alphabet Series",
-                "Coding-Decoding & Analogy",
-                "Syllogism & Venn Diagrams",
-                "Blood Relations & Direction Sense",
-                "Dice, Cube & Mirror Image",
-                "Mathematical Operations & Seating"
-            ),
-            "GK / GS" to listOf(
-                "Classical/Folk Dances & Festivals",
-                "Indian Constitution Articles & Amendments",
-                "Delhi Sultanate, Mughals & Modern History",
-                "Rivers, Dams, National Parks & Census",
-                "Five Year Plans & Physics/Chemistry Basics",
-                "Last 8 Months Current Affairs"
-            )
-        )
-    ),
-    NEET_UG(
-        title = "NEET UG",
-        subtitle = "AIIMS White Coat & 680+ Track",
-        primaryColor = Color(0xFF0A6847),
-        surfaceCard = Color(0xFF0C261D),
-        accentColor = Color(0xFF4ADE80),
-        bgDark = Color(0xFF05130E),
-        milestones = mapOf(
-            1 to ("901 • NCERT Spark" to "1.5 Hrs • Line-by-Line Clarity"),
-            3 to ("903 • Biology 360 Flow" to "4.5 Hrs • Diagram & Fact Pro"),
-            5 to ("905 • Physics Numerical" to "7.5 Hrs • Formula Speed"),
-            7 to ("907 • Stethoscope Earned" to "10.5 Hrs • Govt Medical Seat"),
-            9 to ("909 • AIIMS Delhi Apron" to "13.5 Hrs • Top 100 AIR Grind")
-        ),
-        chaptersBySubject = mapOf(
-            "Biology" to listOf(
-                "Cell: The Unit of Life & Cell Cycle",
-                "Biomolecules",
-                "Plant Kingdom & Morphology of Flowering Plants",
-                "Photosynthesis & Respiration in Plants",
-                "Breathing, Body Fluids & Excretory System",
-                "Locomotion, Neural & Chemical Coordination",
-                "Sexual Reproduction in Flowering Plants",
-                "Human Reproduction & Reproductive Health",
-                "Principles of Inheritance & Molecular Basis",
-                "Evolution & Human Health and Disease",
-                "Biotechnology: Principles & Applications",
-                "Organisms, Ecosystem & Biodiversity"
-            ),
-            "Chemistry" to listOf(
-                "Some Basic Concepts (Mole Concept)",
-                "Structure of Atom",
-                "Chemical Bonding & Molecular Structure",
-                "Chemical Thermodynamics",
-                "Equilibrium (Chemical & Ionic)",
-                "Electrochemistry & Chemical Kinetics",
-                "Coordination Compounds & d/f-Block",
-                "General Organic Chemistry (GOC) & Isomerism",
-                "Hydrocarbons & Haloalkanes/Haloarenes",
-                "Alcohols, Phenols, Aldehydes & Amines"
-            ),
-            "Physics" to listOf(
-                "Units, Dimensions & Kinematics 1D/2D",
-                "Laws of Motion & Friction",
-                "Work, Energy, Power & Circular Motion",
-                "System of Particles & Rotational Motion",
-                "Gravitation, Thermodynamics & KTG",
-                "Oscillations (SHM) & Waves",
-                "Electrostatics & Capacitance",
-                "Current Electricity",
-                "Moving Charges, Magnetism & EMI/AC",
-                "Ray Optics & Wave Optics",
-                "Dual Nature, Atoms, Nuclei & Semiconductors"
-            )
-        )
-    ),
-    TGT(
-        title = "TGT Teacher",
-        subtitle = "Govt. Educator Selection Track",
-        primaryColor = Color(0xFF2B580C),
-        surfaceCard = Color(0xFF152411),
-        accentColor = Color(0xFFFACC15),
-        bgDark = Color(0xFF0A1208),
-        milestones = mapOf(
-            1 to ("901 • Lesson Plan" to "1.5 Hrs • Daily Concept Start"),
-            3 to ("903 • Pedagogy Pro" to "4.5 Hrs • Child Psychology Flow"),
-            5 to ("905 • Subject Specialist" to "7.5 Hrs • Core Mastery"),
-            7 to ("907 • Merit List Topper" to "10.5 Hrs • Top Rank Zone"),
-            9 to ("909 • Govt. Master Ji" to "13.5 Hrs • Selection Confirmed")
-        ),
-        chaptersBySubject = mapOf(
-            "Pedagogy" to listOf(
-                "Growth, Development & Adolescence",
-                "Piaget, Vygotsky & Kohlberg Theories",
-                "Intelligence, Motivation & Personality",
-                "Inclusive Education & CWSN Learners",
-                "NEP 2020, NCF & RTE Act 2009",
-                "Assessment, CCE & Action Research"
-            ),
-            "Core Domain" to listOf(
-                "NCERT Class 9 Complete Chapters",
-                "NCERT Class 10 Complete Chapters",
-                "NCERT Class 11 Core Chapters",
-                "NCERT Class 12 Core Chapters",
-                "Graduation Level Standard Reference",
-                "Last 10 Years State TGT PYQ Papers"
-            ),
-            "General Paper" to listOf(
-"Hindi Vyakaran: Sandhi, Samas, Alankar",
-"English Grammar & Comprehension",
-"Logical Reasoning & Arithmetic",
-"Educational Current Affairs & ICT"
+            1 to ("901 • Tier-1 Ignition" to "1.5h • Calculation Speed"),
+            3 to ("903 • Quant Strategist" to "4.5h • Accuracy Locked"),
+5 to ("905 • Inspector Track" to "7.5h • Tier-2 Merit Zone"),
+7 to ("907 • ASO in MEA" to "10.5h • Top 500 Ranker"),
+9 to ("909 • 3-Star Income Tax" to "13.5h • Uniform Confirmed")
+),
+chaptersBySubject = mapOf(
+"Quant" to listOf(
+"1. Percentage",
+"2. Ratio & Proportion",
+"3. Partnership & Mixture-Alligation",
+"4. Profit, Loss & Discount",
+"5. Simple Interest",
+"6. Compound Interest & Installments",
+"7. Time and Work + Pipes & Cisterns",
+"8. Time, Speed, Distance, Trains & Boats",
+"9. Average & Ages",
+"10. Number System, Divisibility & Remainder",
+"11. HCF, LCM & Simplification",
+"12. Algebra & Identities",
+"13. Geometry: Lines, Angles & Triangles",
+"14. Geometry: Circles & Quadrilaterals",
+"15. Mensuration 2D (Area & Perimeter)",
+"16. Mensuration 3D (Prism, Pyramid, Cone, Sphere)",
+"17. Trigonometry & Height-Distance",
+"18. Statistics & Probability (Tier-2)"
+),
+"English" to listOf(
+"1. Noun, Pronoun & Subject-Verb Agreement",
+"2. Tenses, Conditional Sentences & Modals",
+"3. Adjective, Adverb, Preposition & Conjunction",
+"4. Active and Passive Voice",
+"5. Direct and Indirect Narration",
+"6. One Word Substitution",
+"7. Idioms and Phrases",
+"8. Synonyms, Antonyms & Spelling",
+"9. Cloze Test, Para Jumbles & Reading Comp."
+),
+"Reasoning" to listOf(
+"1. Number, Letter & Wrong Series",
+"2. Coding-Decoding",
+"3. Analogy & Odd One Out",
+"4. Syllogism & Venn Diagram",
+"5. Blood Relations & Direction Test",
+"6. Dice, Cube, Paper Folding & Mirror Image",
+"7. Seating Arrangement & Statement-Conclusion"
+),
+"General Awareness" to listOf(
+"1. Ancient & Medieval Indian History",
+"2. Modern History & Freedom Struggle",
+"3. Indian Polity: Articles, Schedules & Amendments",
+"4. Indian & World Geography",
+"5. Five Year Plans, Budget & Basic Economics",
+"6. Physics, Chemistry & Biology NCERT Facts",
+"7. Static GK: Dances, Festivals, Awards & Books",
+"8. Computer Awareness (Tier-2 Qualifying)",
+"9. Last 8 Months Current Affairs"
+)
+)
+),
+TGT(
+title = "TGT Teacher",
+badgeTag = "Govt. Educator Selection Track",
+accentColor = Color(0xFFFACC15),
+softTint = Color(0xFF422006),
+milestones = mapOf(
+1 to ("901 • Lesson Plan" to "1.5h • Concept Start"),
+3 to ("903 • Pedagogy Pro" to "4.5h • Psychology Flow"),
+5 to ("905 • Subject Expert" to "7.5h • Core Mastery"),
+7 to ("907 • Merit Topper" to "10.5h • Selection Zone"),
+9 to ("909 • Govt. Master Ji" to "13.5h • Register Confirmed")
+),
+chaptersBySubject = mapOf(
+"Pedagogy" to listOf(
+"1. Concept of Growth, Development & Stages",
+"2. Piaget, Vygotsky, Bruner & Kohlberg Theories",
+"3. Behavioral & Constructivist Learning Theories",
+"4. Intelligence, Creativity & Personality",
+"5. Inclusive Education, RPWD Act & CWSN",
+"6. NEP 2020, NCF 2023 & RTE Act 2009",
+"7. Teaching Aids, Lesson Planning & Micro-Teaching",
+"8. Assessment, CCE & Action Research"
+),
+"Subject Core" to listOf(
+"1. Class 9 NCERT Part-1 Core Chapters",
+"2. Class 9 NCERT Part-2 Core Chapters",
+"3. Class 10 NCERT Part-1 Core Chapters",
+"4. Class 10 NCERT Part-2 Core Chapters",
+"5. Class 11 Standard Core Chapters",
+"6. Class 12 Standard Core Chapters",
+"7. Graduation Level Standard Reference Topics",
+"8. State TGT Official Last 10-Year PYQs"
+),
+"General Paper" to listOf(
+"1. General Hindi: Sandhi, Samas, Upasarg, Muhavare",
+"2. General English: Grammar, Vocab & Passage",
+"3. General Reasoning & Basic Arithmetic",
+"4. ICT in Teaching & Current Educational Schemes"
 )
 )
 ),
 NET_JRF(
 title = "UGC NET / JRF",
-subtitle = "Assistant Professor & JRF Stipend",
-primaryColor = Color(0xFF6A1E35),
-surfaceCard = Color(0xFF281019),
+badgeTag = "Asst. Professor & JRF Fellowship",
 accentColor = Color(0xFFFB923C),
-bgDark = Color(0xFF13070C),
+softTint = Color(0xFF431407),
 milestones = mapOf(
-1 to ("901 • Paper-1 Spark" to "1.5 Hrs • Aptitude Ready"),
-3 to ("903 • Research Scholar" to "4.5 Hrs • Methodology Depth"),
-5 to ("905 • Asst. Professor" to "7.5 Hrs • Domain Authority"),
-7 to ("907 • JRF Fellowship" to "10.5 Hrs • 99.5+ Percentile"),
-9 to ("909 • Senior Research Fellow" to "13.5 Hrs • Academic Peak")
+1 to ("901 • Paper-1 Spark" to "1.5h • Aptitude Ready"),
+3 to ("903 • Research Scholar" to "4.5h • Methodology Depth"),
+5 to ("905 • Asst. Professor" to "7.5h • Domain Authority"),
+7 to ("907 • JRF Stipend" to "10.5h • 99.5+ Percentile"),
+9 to ("909 • Senior Fellow" to "13.5h • Academic Peak")
 ),
 chaptersBySubject = mapOf(
-"Paper-1" to listOf(
-"Teaching Aptitude & Evaluation Systems",
-"Research Aptitude, Ethics & Sampling",
-"Reading Comprehension Passages",
-"Communication Models & Barriers",
-"Mathematical Reasoning & Averages/Ratio",
-"Logical Reasoning & Pramana (Indian Logic)",
-"Data Interpretation (Tables & Ratios)",
-"ICT: Memory, Networking & Initiatives",
-"People, Development & Climate Agreements",
-"Higher Education System & NEP 2020"
+"Paper-1 (All 10 Units)" to listOf(
+"1. Unit-I: Teaching Aptitude & SWAYAM/MOOCs",
+"2. Unit-II: Research Aptitude, Methods & Ethics",
+"3. Unit-III: Academic Reading Comprehension",
+"4. Unit-IV: Communication Types & Barriers",
+"5. Unit-V: Mathematical Reasoning & Aptitude",
+"6. Unit-VI: Logical Reasoning & Indian Logic (Pramana)",
+"7. Unit-VII: Data Interpretation (Tables & Ratios)",
+"8. Unit-VIII: ICT, Digital Initiatives & Cyber Security",
+"9. Unit-IX: People, Development, SDGs & Environment",
+"10. Unit-X: Higher Education System & NEP 2020"
 ),
-"Paper-2 Core" to listOf(
-"Chapter Block 1: Foundational Thinkers",
-"Chapter Block 2: Classical Theories",
-"Chapter Block 3: Modern & Post-Modern",
-"Chapter Block 4: Indian Perspectives",
-"Chapter Block 5: Applied Domain Methods",
-"Chapter Block 6: Books, Authors & Chronology",
-"Last 7 Cycles NTA Official PYQ Shifts"
+"Paper-2 Domain" to listOf(
+"1. Unit 1: Classical & Foundational Concepts",
+"2. Unit 2: Core Theoretical Frameworks",
+"3. Unit 3: Advanced Thinkers & Schools",
+"4. Unit 4: Indian Context & Contributions",
+"5. Unit 5: Comparative & Global Perspectives",
+"6. Unit 6: Quantitative / Research Methods in Domain",
+"7. Unit 7: Contemporary Issues & Policies",
+"8. Unit 8: Specialized Sub-Discipline I",
+"9. Unit 9: Specialized Sub-Discipline II",
+"10. Unit 10: Chronology, Books, Authors & NTA PYQs"
 )
 )
 ),
 BANKING(
 title = "Banking PO",
-subtitle = "SBI PO • IBPS • RBI Grade-B",
-primaryColor = Color(0xFF1E3A8A),
-surfaceCard = Color(0xFF111D38),
-accentColor = Color(0xFF60A5FA),
-bgDark = Color(0xFF070D1B),
+badgeTag = "SBI PO • IBPS • RBI Grade-B",
+accentColor = Color(0xFF818CF8),
+softTint = Color(0xFF1E1B4B),
 milestones = mapOf(
-1 to ("901 • Speed Math" to "1.5 Hrs • Calculation Warmup"),
-3 to ("903 • Prelims Cracker" to "4.5 Hrs • 35/35 Puzzle Flow"),
-5 to ("905 • Mains DI Master" to "7.5 Hrs • High-Level Sets"),
-7 to ("907 • SBI PO Cabin" to "10.5 Hrs • Descriptive + GD"),
-9 to ("909 • RBI Grade-B Officer" to "13.5 Hrs • Central Bank Elite")
+1 to ("901 • Speed Math" to "1.5h • Calculation Warmup"),
+3 to ("903 • Prelims Cracker" to "4.5h • Puzzle Speed"),
+5 to ("905 • Mains DI Master" to "7.5h • High-Level Sets"),
+7 to ("907 • SBI PO Cabin" to "10.5h • Descriptive + GD"),
+9 to ("909 • RBI Grade-B" to "13.5h • Central Bank Elite")
 ),
 chaptersBySubject = mapOf(
 "Quant & DI" to listOf(
-"Simplification, Approximation & Quadratic",
-"Missing & Wrong Number Series",
-"Percentage, Ratio & Average",
-"Profit-Loss, SI-CI & Partnership",
-"Time-Work, Pipes & Time-Speed-Distance",
-"Bar, Line, Pie & Radar Chart DI",
-"Caselet & Arithmetic Mains DI"
+"1. Simplification, Approximation & Speed Math",
+"2. Quadratic Equations & Quantity Comparison",
+"3. Missing & Wrong Number Series",
+"4. Percentage, Ratio & Partnership",
+"5. Profit-Loss, SI-CI & Mixture",
+"6. Time-Work, Pipes & Time-Speed-Distance",
+"7. Tabular, Pie, Line & Radar DI",
+"8. Caselet & Arithmetic Mains DI"
 ),
 "Reasoning" to listOf(
-"Inequality, Syllogism & Coding-Decoding",
-"Circular & Linear Seating Arrangement",
-"Floor, Flat & Box Based Puzzles",
-"Month/Year & Scheduling Puzzles",
-"Input-Output & Data Sufficiency",
-"Critical Reasoning (Statement-Assumption)"
+"1. Inequality & Coded Inequality",
+"2. Syllogism & Reverse Syllogism",
+"3. Alphanumeric Series & Coding-Decoding",
+"4. Circular, Square & Linear Seating",
+"5. Floor, Flat, Box & Month-Based Puzzles",
+"6. Blood Relation, Direction & Order-Ranking",
+"7. Machine Input-Output & Data Sufficiency",
+"8. Critical Reasoning (Assumption, Inference, Course)"
 ),
 "English & GA" to listOf(
-"Editorial Reading Comprehension",
-"Cloze Test, Starters & Connectors",
-"Error Detection & Phrase Replacement",
-"RBI Monetary Policy, Basel Norms & NPA",
-"Financial & Capital Market Awareness",
-"Last 5 Months Banking Current Affairs"
+"1. Editorial Reading Comprehension",
+"2. Para Jumbles, Odd Sentence & Connectors",
+"3. Cloze Test, Fillers & Error Detection",
+"4. Descriptive Essay & Letter Writing",
+"5. RBI Monetary Policy, Banking Terms & NPA",
+"6. Union Budget, Govt Schemes & Static Banking",
+"7. Last 6 Months Financial & National Current Affairs"
 )
 )
 );
 fun getMotivationalCoachMessage(masteryPct: Int, todaySlots: Int, lang: AppLanguage): String {
 return when (lang) {
 AppLanguage.ENGLISH -> when {
-todaySlots >= 5 -> "Elite discipline! You've crossed 905 (7.5h) today. Top 1% selection zone!"
-masteryPct >= 60 -> "$masteryPct% Syllabus Mastered! Focus heavily on PYQs & Rev-2 pills now."
-todaySlots >= 1 -> "Momentum unlocked (901+). Push for your next Odd Rank!"
-else -> "Zero excuses today. Pick an unmastered chapter & lock in your first 90-min slot!"
+todaySlots >= 5 -> "Elite grind! 905+ crossed (${todaySlots * 1.5}h). You're in the Top 1% zone."
+masteryPct >= 50 -> "$masteryPct% chapters covered! Prioritize PYQ & Rev-2 stages now."
+todaySlots >= 1 -> "901 unlocked! Rest well & aim for your next Odd Milestone."
+else -> "Start clean: pick any chapter below and lock in your first 90-min slot."
 }
 AppLanguage.HINGLISH -> when {
-todaySlots >= 5 -> "zabardast aag! Aaj 905 (7.5h) cross ho chuka hai—Topper rank pakki hai!"
-masteryPct >= 60 -> "$masteryPct% Syllabus Master ho gaya! Ab PYQ aur Rev-2 par poora zor lagao."
-todaySlots >= 1 -> "Shuruaat shandaar hai! Ab agla Odd Milestone todne ke liye baitho."
-else -> "Aaj ka pehla 901 rank abhi baaki hai—koi ek chapter chuno aur lock kar do!"
+todaySlots >= 5 -> "Zabardast! Aaj 905 (${todaySlots * 1.5}h) paar—Topper discipline!"
+masteryPct >= 50 -> "$masteryPct% syllabus cover! Ab PYQ aur Rev-2 par zor lagao."
+todaySlots >= 1 -> "901 clear! Ab agla Odd Rank todne ki taiyari karo."
+else -> "Aaj ki shuruaat karo—koi ek chapter chuno aur 90-min lock kar do!"
 }
 AppLanguage.HINDI -> when {
-todaySlots >= 5 -> "अद्भुत अनुशासन! आज 905 (7.5 घंटे) पार—आप टॉपर रैंक की राह पर हैं!"
-masteryPct >= 60 -> "$masteryPct% सिलेबस तैयार! अब PYQ और दूसरे रिवीजन पर पूरा ध्यान दें।"
-todaySlots >= 1 -> "शानदार शुरुआत! अब अगले ऑड माइलस्टोन के लिए जुट जाएं।"
-else -> "आज का पहला 901 माइलस्टोन आपका इंतज़ार कर रहा है—एक अध्याय चुनें और शुरू करें!"
+todaySlots >= 5 -> "शानदार अनुशासन! आज 905 (${todaySlots * 1.5}h) पार!"
+masteryPct >= 50 -> "$masteryPct% सिलेबस पूरा! अब PYQ और रिवीजन पर ध्यान दें।"
+todaySlots >= 1 -> "901 पूर्ण! अब अगले ऑड माइलस्टोन के लिए आगे बढ़ें।"
+else -> "आज का पहला कदम—कोई एक अध्याय चुनें और 90-मिनट स्लॉट शुरू करें!"
 }
 }
 }
 fun getNotificationText(slots: Int, lang: AppLanguage): String {
 val badge = milestones[slots]?.first ?: "Slot $slots Completed"
 return when (lang) {
-AppLanguage.ENGLISH -> when (this) {
-UPSC -> "Future IAS! $badge unlocked. One step closer to LBSNAA Mussoorie!"
-SSC_CGL -> "3-Star Grind! $badge achieved. Stay sharp, future Inspector!"
-NEET_UG -> "Future Doctor! $badge completed. Your AIIMS White Coat awaits!"
-TGT -> "Educator Milestone! $badge unlocked. Top rank on the merit list awaits!"
-NET_JRF -> "Scholar Milestone! $badge achieved. JRF Fellowship is within reach!"
-BANKING -> "Executive Milestone! $badge completed. Your Officer cabin awaits!"
-}
-AppLanguage.HINGLISH -> when (this) {
-UPSC -> "Collector Sahab! $badge clear ho gaya. LBSNAA Mussoorie ek kadam aur kareeb!"
-SSC_CGL -> "Kandhe par 3-Star chamak rahe hain! $badge unlocked, Inspector Sahab!"
-NEET_UG -> "Dr. Sahab! $badge poora hua. AIIMS ka white coat aapka intezaar kar raha hai!"
-TGT -> "Master Ji! $badge clear! Sarkari school ka register aapke naam hone wala hai."
-NET_JRF -> "Professor Sahab! $badge unlocked! JRF Fellowship ab door nahi."
-BANKING -> "Officer on duty! $badge clear — Bank cabin ki chaabi aapke haath mein aa rahi hai!"
-}
-AppLanguage.HINDI -> when (this) {
-UPSC -> "कलेक्टर साहब! $badge पूर्ण हुआ। मसूरी (LBSNAA) की मंज़िल और करीब आ गई है!"
-SSC_CGL -> "शानदार! $badge पूरा हुआ। कंधे पर तीन सितारे अब दूर नहीं, इंस्पेक्टर साहब!"
-NEET_UG -> "डॉक्टर साहब! $badge पूर्ण! सफेद कोट और स्टेथोस्कोप आपका इंतज़ार कर रहे हैं।"
-TGT -> "मास्टर जी! $badge पूरा हुआ! चयन सूची में आपका नाम पक्का हो रहा है।"
-NET_JRF -> "प्रोफेसर साहब! $badge पूर्ण! JRF फेलोशिप की मंज़िल बेहद करीब है।"
-BANKING -> "ऑफिसर साहब! $badge पूरा हुआ! बैंक ऑफिसर केबिन की तैयारी शानदार चल रही है।"
+AppLanguage.ENGLISH -> "Milestone Unlocked: $badge! Keep building unstoppable momentum."
+AppLanguage.HINGLISH -> "$badge clear ho gaya! Manzil ek kadam aur kareeb aa gayi hai!"
+AppLanguage.HINDI -> "$badge पूर्ण हुआ! आपकी मेहनत रंग ला रही है, आगे बढ़ते रहें!"
 }
 }
 }
-}
+
 data class SlotLog(
 val date: String,
 val slotNumber: Int,
+val subject: String,
+val modeTag: String,
 val goal: String,
 val recallNote: String
 )

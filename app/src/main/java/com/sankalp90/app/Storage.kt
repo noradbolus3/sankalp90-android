@@ -8,10 +8,10 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 class Storage(context: Context) {
-    private val prefs = context.getSharedPreferences("sankalp90_v3_prefs", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences("sankalp90_v4_pro", Context.MODE_PRIVATE)
 
     var selectedExam: ExamType
-        get() = ExamType.valueOf(prefs.getString("exam", ExamType.UPSC.name) ?: ExamType.UPSC.name)
+        get() = ExamType.valueOf(prefs.getString("exam", ExamType.NEET_UG.name) ?: ExamType.NEET_UG.name)
         set(value) = prefs.edit().putString("exam", value.name).apply()
 
     var selectedLanguage: AppLanguage
@@ -21,6 +21,10 @@ class Storage(context: Context) {
     var strictMode: Boolean
         get() = prefs.getBoolean("strict_mode", false)
         set(value) = prefs.edit().putBoolean("strict_mode", value).apply()
+
+    var dailySlotGoal: Int
+        get() = prefs.getInt("daily_goal_slots", 5) // Default target: 905 (7.5h)
+        set(value) = prefs.edit().putInt("daily_goal_slots", value).apply()
 
     var examTargetDate: String
         get() = prefs.getString("exam_date", LocalDate.now().plusDays(120).toString())
@@ -52,18 +56,36 @@ class Storage(context: Context) {
         return streak
     }
 
-    fun incrementTodaySlot(goal: String, recall: String, chapterId: String?): Int {
+    fun incrementTodaySlot(
+        subject: String,
+        modeTag: String,
+        goal: String,
+        recall: String,
+        chapterId: String?
+    ): Int {
         val today = LocalDate.now().toString()
         val next = (getTodaySlots() + 1).coerceAtMost(9)
+        val subjKey = "subj_slots_${selectedExam.name}_$subject"
         prefs.edit()
             .putInt("slots_$today", next)
             .putInt("lifetime_slots", getTotalLifetimeSlots() + 1)
+            .putInt(subjKey, prefs.getInt(subjKey, 0) + 1)
             .apply()
-        saveLog(SlotLog(today, next, goal, recall))
+
+        saveLog(SlotLog(today, next, subject, modeTag, goal, recall))
         if (!chapterId.isNullOrBlank()) {
             addSlotToChapter(selectedExam, chapterId)
         }
         return next
+    }
+
+    // YPT-Style Subject Distribution Stats
+    fun getSubjectSlotDistribution(exam: ExamType): Map<String, Int> {
+        val map = linkedMapOf<String, Int>()
+        exam.chaptersBySubject.keys.forEach { subj ->
+            map[subj] = prefs.getInt("subj_slots_${exam.name}_$subj", 0)
+        }
+        return map
     }
 
     private fun saveLog(log: SlotLog) {
@@ -72,6 +94,8 @@ class Storage(context: Context) {
         arr.put(JSONObject().apply {
             put("date", log.date)
             put("slot", log.slotNumber)
+            put("subject", log.subject)
+            put("mode", log.modeTag)
             put("goal", log.goal)
             put("recall", log.recallNote)
         })
@@ -83,12 +107,14 @@ class Storage(context: Context) {
         val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
         val list = mutableListOf<SlotLog>()
         for (i in (arr.length() - 1) downTo 0) {
-            if (list.size >= 25) break
+            if (list.size >= 30) break
             val o = arr.getJSONObject(i)
             list.add(
                 SlotLog(
                     date = o.optString("date"),
                     slotNumber = o.optInt("slot"),
+                    subject = o.optString("subject", "Core"),
+                    modeTag = o.optString("mode", "Deep Study"),
                     goal = o.optString("goal"),
                     recallNote = o.optString("recall")
                 )
@@ -97,9 +123,9 @@ class Storage(context: Context) {
         return list
     }
 
-    // 4-STAGE CHAPTER TRACKER (NO DELETE RISK)
+    // Complete Official Chapter Database per Exam
     fun getChapters(exam: ExamType): List<ChapterProgress> {
-        val key = "chapters_v3_${exam.name}"
+        val key = "chapters_nta_v4_${exam.name}"
         val raw = prefs.getString(key, null)
         if (raw == null) {
             val seeded = mutableListOf<ChapterProgress>()
@@ -147,7 +173,7 @@ class Storage(context: Context) {
                 put("slots", c.slotsInvested)
             })
         }
-        prefs.edit().putString("chapters_v3_${exam.name}", arr.toString()).apply()
+        prefs.edit().putString("chapters_nta_v4_${exam.name}", arr.toString()).apply()
     }
 
     fun toggleChapterStage(exam: ExamType, id: String, stageIndex: Int): List<ChapterProgress> {
