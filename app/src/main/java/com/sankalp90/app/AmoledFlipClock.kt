@@ -63,7 +63,6 @@ fun AmoledFlipClockOverlay(
             .background(Color.Black)
             .padding(20.dp)
     ) {
-        // Top Header with Subtle Stealth Real-Time Clock (Student sees normal clock, unaware of audit)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -84,7 +83,7 @@ fun AmoledFlipClockOverlay(
                         letterSpacing = 1.5.sp
                     )
                     Text(
-                        text = "•  $stealthClockText",
+                        text = "• $stealthClockText",
                         color = Color.White.copy(alpha = 0.45f),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -121,16 +120,15 @@ fun AmoledFlipClockOverlay(
             }
         }
 
-        // Center 3D Calendar Flip Cards
         if (isLandscape) {
             Row(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CalendarFlipCard(minsStr, "MINUTES", exam.accentColor, 215.dp, 185.dp, 98.sp)
-                Text(":", color = exam.accentColor.copy(alpha = 0.6f), fontSize = 70.sp, fontWeight = FontWeight.Black)
-                CalendarFlipCard(secsStr, "SECONDS", Color.White, 215.dp, 185.dp, 98.sp)
+                CalendarFlipCard(minsStr, "MINUTES", exam.accentColor, 215.dp, 180.dp, 96.sp)
+                Text(":", color = exam.accentColor.copy(alpha = 0.6f), fontSize = 68.sp, fontWeight = FontWeight.Black)
+                CalendarFlipCard(secsStr, "SECONDS", Color.White, 215.dp, 180.dp, 96.sp)
             }
         } else {
             Column(
@@ -138,12 +136,11 @@ fun AmoledFlipClockOverlay(
                 verticalArrangement = Arrangement.spacedBy(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                CalendarFlipCard(minsStr, "MINUTES", exam.accentColor, 250.dp, 200.dp, 106.sp)
-                CalendarFlipCard(secsStr, "SECONDS", Color.White, 250.dp, 200.dp, 106.sp)
+                CalendarFlipCard(minsStr, "MINUTES", exam.accentColor, 250.dp, 195.dp, 104.sp)
+                CalendarFlipCard(secsStr, "SECONDS", Color.White, 250.dp, 195.dp, 104.sp)
             }
         }
 
-        // Bottom Controls + Quick Fullscreen Question Pacer Bar (if practicing book questions!)
         Column(
             modifier = Modifier.align(Alignment.BottomCenter),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -165,7 +162,7 @@ fun AmoledFlipClockOverlay(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "Q.$currQ  •  ${qSec}s / ${targetSec}s",
+                        text = "Q.$currQ • ${qSec}s/${targetSec}s",
                         color = if (overTime) ProTheme.DangerRed else Color.White,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 13.sp
@@ -233,9 +230,9 @@ fun CalendarFlipCard(
     val flipRotation = remember { Animatable(0f) }
 
     LaunchedEffect(value) {
-flipRotation.snapTo(-85f)
-flipRotation.animateTo(
-targetValue = 0f,
+        flipRotation.snapTo(-85f)
+        flipRotation.animateTo(
+            targetValue = 0f,
 animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
 )
 }
