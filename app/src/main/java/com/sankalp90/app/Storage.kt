@@ -1,4 +1,3 @@
-kotlin
 package com.sankalp90.app
 
 import android.content.Context

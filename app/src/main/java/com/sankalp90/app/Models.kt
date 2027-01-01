@@ -1,4 +1,3 @@
-kotlin
 package com.sankalp90.app
 
 import androidx.compose.ui.graphics.Color
