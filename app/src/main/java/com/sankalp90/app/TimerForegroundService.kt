@@ -18,12 +18,19 @@ class TimerForegroundService : Service() {
         const val CHANNEL_TIMER = "sankalp90_timer_channel"
         const val CHANNEL_MILESTONE = "sankalp90_milestone_channel"
         const val ACTION_START_STUDY = "START_STUDY"
+        const val ACTION_PAUSE = "PAUSE_TIMER"
+        const val ACTION_RESUME = "RESUME_TIMER"
         const val ACTION_START_BREAK = "START_BREAK"
+        const val ACTION_SKIP_BREAK = "SKIP_BREAK"
         const val ACTION_STOP = "STOP_TIMER"
-        const val ACTION_DEMO_COMPLETE = "DEMO_COMPLETE"
 
-        val remainingSeconds = MutableStateFlow(90 * 60L)
+        const val STUDY_DURATION_SEC = 90 * 60L
+        const val BREAK_DURATION_SEC = 20 * 60L
+
+        val remainingSeconds = MutableStateFlow(STUDY_DURATION_SEC)
+        val totalSeconds = MutableStateFlow(STUDY_DURATION_SEC)
         val isRunning = MutableStateFlow(false)
+        val isPaused = MutableStateFlow(false)
         val isBreakMode = MutableStateFlow(false)
         val currentGoal = MutableStateFlow("")
         val awaitingRecallDialog = MutableStateFlow(false)
@@ -42,15 +49,20 @@ class TimerForegroundService : Service() {
             nm.createNotificationChannel(channel)
 
             val isOddMilestone = slots in listOf(1, 3, 5, 7, 9)
+            val badgeTitle = exam.milestones[slots]?.first ?: "Slot $slots"
             val title = if (isOddMilestone) {
-                "🏆 ${exam.milestones[slots]} Unlocked!"
+                "🏆 $badgeTitle Unlocked!"
             } else {
-                "✅ Slot $slots/9 Done • Next Milestone: 90${slots + 1}"
+                "✅ Slot $slots/9 Complete • Next Rank: 90${slots + 1}"
             }
             val body = if (isOddMilestone) {
                 exam.getNotificationText(slots, lang)
             } else {
-                "15-20 min Ultradian Recovery Break le lo. Next slot par Odd Milestone unlock hoga!"
+                when (lang) {
+                    AppLanguage.ENGLISH -> "Great focus! Take a 20-min Ultradian Recovery Break. Next slot unlocks Milestone 90${slots + 1}!"
+                    AppLanguage.HINGLISH -> "20-min Ultradian Recovery Break le lo. Agle slot par Milestone 90${slots + 1} unlock hoga!"
+                    AppLanguage.HINDI -> "20 मिनट का रिकवरी ब्रेक लें। अगले स्लॉट पर माइलस्टोन 90${slots + 1} अनलॉक होगा!"
+                }
             }
 
             val notif = NotificationCompat.Builder(context, CHANNEL_MILESTONE)
@@ -74,29 +86,38 @@ class TimerForegroundService : Service() {
         createChannels()
         when (intent?.action) {
             ACTION_START_STUDY -> {
-                val goal = intent.getStringExtra("goal") ?: "Deep Study Slot"
+                val goal = intent.getStringExtra("goal") ?: "Deep Study Session"
                 currentGoal.value = goal
                 isBreakMode.value = false
-                startCountdown(90 * 60L, "Studying: $goal")
+                isPaused.value = false
+                totalSeconds.value = STUDY_DURATION_SEC
+                startCountdown(STUDY_DURATION_SEC, "Focusing: $goal")
+            }
+            ACTION_PAUSE -> {
+                timer?.cancel()
+                isRunning.value = false
+                isPaused.value = true
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.notify(101, buildOngoingNotification("Paused: ${currentGoal.value}", remainingSeconds.value))
+            }
+            ACTION_RESUME -> {
+                isPaused.value = false
+                val label = if (isBreakMode.value) "Ultradian Recovery Break" else "Focusing: ${currentGoal.value}"
+                startCountdown(remainingSeconds.value, label)
             }
             ACTION_START_BREAK -> {
                 isBreakMode.value = true
-                startCountdown(20 * 60L, "Ultradian Recovery Break (Hydrate & Walk)")
+                isPaused.value = false
+                totalSeconds.value = BREAK_DURATION_SEC
+                startCountdown(BREAK_DURATION_SEC, "20m Recovery Break • Hydrate & Rest Eyes")
             }
-            ACTION_DEMO_COMPLETE -> {
+            ACTION_SKIP_BREAK, ACTION_STOP -> {
                 timer?.cancel()
                 isRunning.value = false
-                if (!isBreakMode.value) {
-                    awaitingRecallDialog.value = true
-                }
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-            }
-            ACTION_STOP -> {
-                timer?.cancel()
-                isRunning.value = false
+                isPaused.value = false
                 isBreakMode.value = false
-                remainingSeconds.value = 90 * 60L
+                totalSeconds.value = STUDY_DURATION_SEC
+                remainingSeconds.value = STUDY_DURATION_SEC
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -114,7 +135,7 @@ class TimerForegroundService : Service() {
             override fun onTick(millisUntilFinished: Long) {
                 val sec = millisUntilFinished / 1000L
                 remainingSeconds.value = sec
-                if (sec % 15L == 0L) {
+                if (sec % 10L == 0L) {
                     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
                     nm.notify(101, buildOngoingNotification(label, sec))
                 }
@@ -122,11 +143,13 @@ class TimerForegroundService : Service() {
 
             override fun onFinish() {
                 isRunning.value = false
+                isPaused.value = false
                 if (!isBreakMode.value) {
                     awaitingRecallDialog.value = true
                 } else {
                     isBreakMode.value = false
-                    remainingSeconds.value = 90 * 60L
+                    totalSeconds.value = STUDY_DURATION_SEC
+                    remainingSeconds.value = STUDY_DURATION_SEC
                 }
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
