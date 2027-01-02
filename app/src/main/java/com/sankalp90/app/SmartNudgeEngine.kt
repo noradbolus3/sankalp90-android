@@ -18,7 +18,7 @@ enum class NudgeTrigger {
 
 object SmartNudgeEngine {
 
-    private const val CHANNEL_NUDGE = "sankalp90_smart_nudge_v6"
+    private const val CHANNEL_NUDGE = "sankalp90_live_coach_v7"
     private const val PREFS_DECK = "sankalp90_nudge_deck_v6"
     private var lastNudgeEpochMs = 0L
 
@@ -50,7 +50,7 @@ object SmartNudgeEngine {
         forceImmediate: Boolean = false
     ) {
         val now = System.currentTimeMillis()
-        if (!forceImmediate && (now - lastNudgeEpochMs) < 40_000L) return
+        if (!forceImmediate && (now - lastNudgeEpochMs) < 8_000L) return
         lastNudgeEpochMs = now
 
         val exam = storage.selectedExam
@@ -159,26 +159,45 @@ object SmartNudgeEngine {
     }
 
     private fun sendHighPriorityNotif(context: Context, id: Int, title: String, body: String) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_NUDGE, "Smart Aspirant Nudges", NotificationManager.IMPORTANCE_HIGH)
-        )
+        val appCtx = context.applicationContext
+        val nm = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+        val channel = NotificationChannel(
+            CHANNEL_NUDGE,
+            "Sankalp90 Live Coach Alerts",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Zomato-style live study nudges"
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 250, 120, 250)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        }
+        nm.createNotificationChannel(channel)
+
         val pi = PendingIntent.getActivity(
-            context,
+            appCtx,
             id,
-            Intent(context, MainActivity::class.java),
+            Intent(appCtx, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val n = NotificationCompat.Builder(context, CHANNEL_NUDGE)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+
+        val n = NotificationCompat.Builder(appCtx, CHANNEL_NUDGE)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setVibrate(longArrayOf(0, 250, 120, 250))
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()
-        nm.notify(id, n)
+
+        val uniqueBannerId = (System.currentTimeMillis() % 100000).toInt()
+        nm.notify(uniqueBannerId, n)
     }
 
     // 168 Distinct Non-Repeating Zomato/Blinkit Style Cards across 5 Triggers

@@ -31,6 +31,7 @@ class TimerForegroundService : Service() {
         const val ACTION_START_BREAK = "START_BREAK"
         const val ACTION_SKIP_BREAK = "SKIP_BREAK"
         const val ACTION_STOP = "STOP_TIMER"
+        const val ACTION_USER_LEFT_UI = "USER_LEFT_UI"
 
         const val STUDY_DURATION_SEC = 90 * 60L
         const val BREAK_DURATION_SEC = 20 * 60L
@@ -74,7 +75,7 @@ class TimerForegroundService : Service() {
             }
 
             val notif = NotificationCompat.Builder(context, CHANNEL_MILESTONE)
-                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -165,6 +166,27 @@ class TimerForegroundService : Service() {
                 isPaused.value = false
                 totalSeconds.value = BREAK_DURATION_SEC
                 startAccurateCountdown(BREAK_DURATION_SEC, "20m Ultradian Recovery Break")
+            }
+
+                        ACTION_USER_LEFT_UI -> {
+                val locked = intent.getBooleanExtra("screen_locked", false)
+                serviceScope.launch {
+                    delay(1500L)
+                    if (isRunning.value && !isBreakMode.value) {
+                        val st = Storage(this@TimerForegroundService).also { it.bindContext(this@TimerForegroundService) }
+                        val minsLeft = (remainingSeconds.value / 60L).coerceAtLeast(1L)
+                        SmartNudgeEngine.fireSmartNudge(
+                            context = this@TimerForegroundService,
+                            trigger = if (locked) NudgeTrigger.SCREEN_LOCK_MID_SLOT else NudgeTrigger.APP_SWITCH_MID_SLOT,
+                            storage = st,
+                            activeChapter = currentChapterName.value,
+                            activeSubject = currentSubject.value,
+                            activeStageLabel = currentStage.value.shortLabel,
+                            minsLeftInSlot = minsLeft,
+                            forceImmediate = true
+                        )
+                    }
+                }
             }
 
             ACTION_SKIP_BREAK, ACTION_STOP -> {
@@ -285,7 +307,7 @@ val qTag = if (QuestionPacerEngine.isPacerActive.value) {
 " • Q.${QuestionPacerEngine.currentQuestionNo.value}"
 } else ""
 return NotificationCompat.Builder(this, CHANNEL_TIMER)
-.setSmallIcon(R.drawable.ic_launcher_foreground)
+.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
 .setContentTitle("Sankalp90 • %02d:%02d$qTag".format(mins, remSec))
 .setContentText(label)
 .setOngoing(true)

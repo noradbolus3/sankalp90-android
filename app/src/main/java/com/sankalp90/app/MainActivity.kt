@@ -104,20 +104,26 @@ class MainActivity : ComponentActivity() {
             TelemetryEngine.onUserLeftApp()
             val wasScreenLocked = !(getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isInteractive
             if (isActiveRunning) {
-                // Fire live non-repeating Zomato/Blinkit nudge tailored to Screen-Lock vs App-Switch!
-                val minsLeft = (TimerForegroundService.remainingSeconds.value / 60L).coerceAtLeast(1L)
-                SmartNudgeEngine.fireSmartNudge(
-                    context = this,
-                    trigger = if (wasScreenLocked) NudgeTrigger.SCREEN_LOCK_MID_SLOT else NudgeTrigger.APP_SWITCH_MID_SLOT,
-                    storage = storage,
-                    activeChapter = TimerForegroundService.currentChapterName.value,
-                    activeSubject = TimerForegroundService.currentSubject.value,
-                    activeStageLabel = TimerForegroundService.currentStage.value.shortLabel,
-                    minsLeftInSlot = minsLeft
-                )
+                // Delegate nudge to running ForegroundService so OEM never blocks it!
+                startService(Intent(this, TimerForegroundService::class.java).apply {
+                    action = TimerForegroundService.ACTION_USER_LEFT_UI
+                    putExtra("screen_locked", wasScreenLocked)
+                })
                 if (!wasScreenLocked && storage.strictMode) {
                     backgroundTimestamp = System.currentTimeMillis()
                 }
+            }
+        } else if (!TimerForegroundService.isBreakMode.value) {
+            // Even if NO timer is running: pending Daily Queue or Theory->PYQ gap left half-done!
+            val hasPendingQueue = DailyMissionManager.getTodayQueue(this, storage.selectedExam).any { !it.completed }
+            val chaptersNow = storage.getChapters(storage.selectedExam)
+            val hasStageGap = chaptersNow.any { it.theoryDone && (!it.practiceDone || !it.pyqDone) }
+            if (hasPendingQueue || hasStageGap) {
+                SmartNudgeEngine.fireSmartNudge(
+                    context = this,
+                    trigger = if (hasPendingQueue) NudgeTrigger.DAILY_TARGET_IDLE else NudgeTrigger.STAGE_GAP_PENDING,
+                    storage = storage
+                )
             }
         }
     }
@@ -683,6 +689,25 @@ modifier = Modifier.fillMaxWidth()
 Text(
 text = if (hasUsagePerm) "✓ External App X-Ray Enabled" else "Enable App-Usage X-Ray Tracking",
 color = if (hasUsagePerm) ProTheme.SuccessGreen else exam.accentColor,
+fontWeight = FontWeight.Bold,
+fontSize = 12.sp
+)
+}
+
+OutlinedButton(
+onClick = {
+SmartNudgeEngine.fireSmartNudge(
+context = context,
+trigger = NudgeTrigger.STAGE_GAP_PENDING,
+storage = storage,
+forceImmediate = true
+)
+},
+modifier = Modifier.fillMaxWidth()
+) {
+Text(
+text = "🔔 Test Live Smart Nudge Banner",
+color = exam.accentColor,
 fontWeight = FontWeight.Bold,
 fontSize = 12.sp
 )
