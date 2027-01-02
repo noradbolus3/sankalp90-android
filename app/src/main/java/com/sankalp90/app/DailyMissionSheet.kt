@@ -71,7 +71,7 @@ fun DailyMissionQueueCard(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f).padding(end = 6.dp)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Import",
                         color = exam.accentColor,
@@ -104,7 +104,7 @@ fun DailyMissionQueueCard(
                     letterSpacing = 0.8.sp
                 )
                 val subText = if (todayQueue.isEmpty()) {
-                    "Goal: 90$dailyGoalSlots (${dailyGoalSlots * 1.5}h) • Tap Plan to build slots"
+                    "Goal: 90$dailyGoalSlots (${dailyGoalSlots * 1.5}h) • Tap Plan Day to add slots"
                 } else {
                     "$doneCount / ${todayQueue.size} Planned Slots Done (${todayQueue.size * 1.5}h)"
                 }
@@ -222,7 +222,6 @@ fun DailyMissionBuilderDialog(
     val subjects = remember(exam) { exam.chaptersBySubject.keys.toList() }
     var chosenSubj by remember(exam) { mutableStateOf(subjects.firstOrNull() ?: "Core") }
 
-    // Prioritize unfinished (<100%) chapters at top so student focuses on pending work
     val subjChapters = remember(chapters, chosenSubj) {
         chapters
             .filter { it.subject == chosenSubj }
@@ -238,8 +237,9 @@ fun DailyMissionBuilderDialog(
     var toQ by remember { mutableStateOf("45") }
 
     val plannedTotal = todayQueue.size
-    val capacityColor = when {
-        plannedTotal > 7 -> ProTheme.WarningAmber
+val pendingTotal = todayQueue.count { !it.completed }
+val capacityColor = when {
+plannedTotal > 7 -> ProTheme.WarningAmber
 plannedTotal >= dailyGoalSlots -> ProTheme.SuccessGreen
 else -> exam.accentColor
 }
@@ -260,7 +260,7 @@ Text(capacityLabel, color = capacityColor, fontSize = 11.sp, fontWeight = FontWe
 text = {
 Column(
 modifier = Modifier
-.heightIn(max = 460.dp)
+.heightIn(max = 470.dp)
 .verticalScroll(rememberScrollState()),
 verticalArrangement = Arrangement.spacedBy(10.dp)
 ) {
@@ -286,7 +286,6 @@ fontWeight = FontWeight.Bold
 }
 }
 }
-Box {
 Row(
 modifier = Modifier
 .fillMaxWidth()
@@ -308,7 +307,6 @@ overflow = TextOverflow.Ellipsis,
 modifier = Modifier.weight(1f)
 )
 Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = exam.accentColor)
-}
 }
 if (showChapDrop) {
 Column(
@@ -441,22 +439,27 @@ Text("Your Slot Sequence", color = ProTheme.TextPrimary, fontWeight = FontWeight
 Row(
 modifier = Modifier
 .clip(RoundedCornerShape(8.dp))
-.background(exam.accentColor.copy(alpha = 0.16f))
+.background(exam.accentColor.copy(alpha = 0.18f))
+.border(1.dp, exam.accentColor.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
 .clickable { onSmartSort() }
-.padding(horizontal = 8.dp, vertical = 4.dp),
+.padding(horizontal = 10.dp, vertical = 6.dp),
 verticalAlignment = Alignment.CenterVertically,
 horizontalArrangement = Arrangement.spacedBy(4.dp)
 ) {
-Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = exam.accentColor, modifier = Modifier.size(13.dp))
+Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = exam.accentColor, modifier = Modifier.size(14.dp))
 Text("Smart Sort", color = exam.accentColor, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
 }
 }
 todayQueue.forEachIndexed { idx, slot ->
+key(slot.id) {
+val canMoveUp = !slot.completed && idx > 0
+val canMoveDown = !slot.completed && idx < (pendingTotal - 1)
 Row(
 modifier = Modifier
 .fillMaxWidth()
 .clip(RoundedCornerShape(10.dp))
 .background(ProTheme.CardElevated)
+.border(1.dp, ProTheme.SubtleBorder, RoundedCornerShape(10.dp))
 .padding(horizontal = 10.dp, vertical = 8.dp),
 horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
@@ -480,28 +483,60 @@ overflow = TextOverflow.Ellipsis
 )
 }
 if (!slot.completed) {
-Row(verticalAlignment = Alignment.CenterVertically) {
+// Crisp 32dp Touch Button Boxes so Up, Down & Delete respond on every single tap!
+Row(
+verticalAlignment = Alignment.CenterVertically,
+horizontalArrangement = Arrangement.spacedBy(5.dp)
+) {
+Box(
+modifier = Modifier
+.size(32.dp)
+.clip(RoundedCornerShape(8.dp))
+.background(if (canMoveUp) ProTheme.CardSurface else Color.Transparent)
+.clickable(enabled = canMoveUp) { onMoveOrder(slot.id, true) },
+contentAlignment = Alignment.Center
+) {
 Icon(
 Icons.Default.KeyboardArrowUp,
-contentDescription = "Up",
-tint = ProTheme.TextSecondary,
-modifier = Modifier.size(22.dp).clickable { onMoveOrder(slot.id, true) }
+contentDescription = "Move Up",
+tint = if (canMoveUp) exam.accentColor else ProTheme.TextMuted.copy(alpha = 0.25f),
+modifier = Modifier.size(20.dp)
 )
+}
+Box(
+modifier = Modifier
+.size(32.dp)
+.clip(RoundedCornerShape(8.dp))
+.background(if (canMoveDown) ProTheme.CardSurface else Color.Transparent)
+.clickable(enabled = canMoveDown) { onMoveOrder(slot.id, false) },
+contentAlignment = Alignment.Center
+) {
 Icon(
 Icons.Default.KeyboardArrowDown,
-contentDescription = "Down",
-tint = ProTheme.TextSecondary,
-modifier = Modifier.size(22.dp).clickable { onMoveOrder(slot.id, false) }
+contentDescription = "Move Down",
+tint = if (canMoveDown) exam.accentColor else ProTheme.TextMuted.copy(alpha = 0.25f),
+modifier = Modifier.size(20.dp)
 )
+}
+Box(
+modifier = Modifier
+.size(32.dp)
+.clip(RoundedCornerShape(8.dp))
+.background(ProTheme.DangerRed.copy(alpha = 0.12f))
+.clickable { onRemoveSlot(slot.id) },
+contentAlignment = Alignment.Center
+) {
 Icon(
 Icons.Default.Delete,
 contentDescription = "Remove",
-tint = ProTheme.DangerRed.copy(alpha = 0.8f),
-modifier = Modifier.size(19.dp).clickable { onRemoveSlot(slot.id) }
+tint = ProTheme.DangerRed,
+modifier = Modifier.size(17.dp)
 )
+}
 }
 } else {
 Text("DONE", color = ProTheme.SuccessGreen, fontSize = 10.sp, fontWeight = FontWeight.Black)
+}
 }
 }
 }

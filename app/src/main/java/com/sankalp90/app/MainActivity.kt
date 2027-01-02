@@ -533,8 +533,16 @@ onMoveOrder = { slotId, up ->
 todayQueue = DailyMissionManager.moveSlotOrder(context, exam, slotId, up)
 },
 onSmartSort = {
-todayQueue = DailyMissionManager.applySmartCognitiveSort(context, exam)
-Toast.makeText(context, "Smart Cognitive Order Applied!", Toast.LENGTH_SHORT).show()
+val (sortedList, didChange) = DailyMissionManager.applySmartCognitiveSort(context, exam)
+todayQueue = sortedList
+val msg = if (didChange) {
+"Smart Order Applied: Theory to Practice/PYQ to Revisions (Alternating Subjects)!"
+} else if (sortedList.count { !it.completed } <= 1) {
+"Add at least 2 slots to sort!"
+} else {
+"Already in optimal cognitive order!"
+}
+Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 },
 onRemoveSlot = { slotId ->
 todayQueue = DailyMissionManager.removeSlot(context, exam, slotId)
