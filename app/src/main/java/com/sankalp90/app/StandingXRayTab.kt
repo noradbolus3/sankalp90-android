@@ -13,12 +13,15 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -144,25 +147,27 @@ fun StandingAndXRayTab(
             )
         }
 
+        // Clean Big-Tech Coach Insight Card (No "UNFILTERED" title!)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(ProTheme.CardSurface)
-                .border(1.dp, ProTheme.WarningAmber.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
+                .border(1.dp, exam.accentColor.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
                 .padding(15.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = "UNFILTERED REALITY DIAGNOSIS",
-                color = ProTheme.WarningAmber,
+                text = "PERFORMANCE & COACH INSIGHT",
+                color = exam.accentColor,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Black
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.8.sp
             )
             Text(text = prediction.unfilteredCoachDiagnosis, color = ProTheme.TextPrimary, fontSize = 13.sp)
             Text(
-                text = "Today's Mission: ${prediction.todayActionMission}",
-                color = exam.accentColor,
+                text = "Next Step: ${prediction.todayActionMission}",
+                color = ProTheme.SuccessGreen,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -226,11 +231,11 @@ fun StandingAndXRayTab(
 
             if (audits.isEmpty()) {
                 Text(
-                    text = "Complete your first 90-minute slot to unlock your Strava-style Focus X-Ray Receipt.",
-                    color = ProTheme.TextMuted,
-                    fontSize = 12.sp
-                )
-            } else {
+text = "Complete your first 90-minute slot to view your session performance receipt.",
+color = ProTheme.TextMuted,
+fontSize = 12.sp
+)
+} else {
 audits.take(15).forEach { rep ->
 Column(
 modifier = Modifier
@@ -247,7 +252,7 @@ horizontalArrangement = Arrangement.SpaceBetween,
 verticalAlignment = Alignment.CenterVertically
 ) {
 Text(
-text = "Slot #${rep.slotNumber} • ${rep.stageLabel} • ${rep.seriousnessScore}%",
+text = "Slot #${rep.slotNumber} • ${rep.stageLabel} • ${rep.seriousnessScore}% Focus",
 color = if (rep.seriousnessScore >= 80) ProTheme.SuccessGreen else ProTheme.WarningAmber,
 fontWeight = FontWeight.ExtraBold,
 fontSize = 12.sp,
@@ -264,7 +269,7 @@ softWrap = false
 )
 }
 Text(
-text = "${rep.subject} — ${rep.chapterName}",
+text = "${rep.subject} — ${rep.chapterName.replace(Regex("^\\d+\\.\\s*"), "")}",
 color = ProTheme.TextPrimary,
 fontWeight = FontWeight.Bold,
 fontSize = 13.sp,
@@ -300,18 +305,38 @@ modifier = Modifier
 )
 }
 }
-// ============================================================================
-// BIG-TECH PERFORMANCE RECEIPT CARD (Strava / Cred / Chess.com Aesthetic)
-// ============================================================================
+// Sanitizes legacy saved verdicts & system noise so even old history cards look clean & Big-Tech!
+private fun cleanLegacyVerdict(score: Int, rawVerdict: String): String {
+if (rawVerdict.contains("UNFILTERED", ignoreCase = true) || rawVerdict.contains("Fake", ignoreCase = true)) {
+return when {
+score >= 92 -> "LOCKED-IN SNIPER"
+score >= 80 -> "STEADY GRINDER"
+score >= 60 -> "DOPAMINE DRIFTER"
+else -> "HIGH DRIFT SESSION • Heavy Pause Leak"
+}
+}
+return rawVerdict
+}
+private fun cleanLegacyAppsText(rawApps: String): String {
+val cleaned = rawApps
+.split(",")
+.map { it.trim() }
+.filterNot { it.contains("Permission controller", ignoreCase = true) }
+.map { item -> item.replaceFirstChar { ch -> ch.uppercase() } }
+return if (cleaned.isEmpty()) "None Detected" else cleaned.joinToString(", ")
+}
 @Composable
 fun UnfilteredXRayReportDialog(
 report: SessionAuditReport,
 accentColor: Color,
 onDismiss: () -> Unit
 ) {
+val isBreakCurrentlyRunning by TimerForegroundService.isBreakMode.collectAsState()
 val leakedSec = (report.totalElapsedWallSec - report.pureStudySec).coerceAtLeast(0L)
 val oddRankCode = if (report.slotNumber % 2 == 1) "RANK 90${report.slotNumber}" else "SLOT #${report.slotNumber}"
 val cleanChap = report.chapterName.replace(Regex("^\\d+\\.\\s*"), "")
+val displayVerdict = cleanLegacyVerdict(report.seriousnessScore, report.seriousnessVerdict)
+val displayApps = cleanLegacyAppsText(report.topDistractingApps)
 val scoreColor = when {
 report.seriousnessScore >= 85 -> ProTheme.SuccessGreen
 report.seriousnessScore >= 65 -> ProTheme.WarningAmber
@@ -321,7 +346,6 @@ AlertDialog(
 onDismissRequest = onDismiss,
 containerColor = ProTheme.CardSurface,
 title = {
-// Fixed Non-Scrolling Identity & Archetype Header (Never gets half-clipped while scrolling!)
 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
 Row(
 modifier = Modifier.fillMaxWidth(),
@@ -373,15 +397,17 @@ verticalAlignment = Alignment.CenterVertically
 ) {
 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
 Text(
-text = report.seriousnessVerdict,
+text = displayVerdict,
 color = ProTheme.TextPrimary,
 fontSize = 12.sp,
 fontWeight = FontWeight.Black
 )
 Text(
-text = "${report.startWallClock} → ${report.endWallClock}  •  ${report.date}",
+text = "${report.startWallClock} → ${report.endWallClock} • ${report.date}",
 color = ProTheme.TextMuted,
-fontSize = 10.sp
+fontSize = 10.sp,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
 )
 }
 Text(
@@ -397,11 +423,10 @@ softWrap = false
 text = {
 Column(
 modifier = Modifier
-.heightIn(max = 310.dp)
+.heightIn(max = 350.dp)
 .verticalScroll(rememberScrollState()),
 verticalArrangement = Arrangement.spacedBy(10.dp)
 ) {
-// 2x2 Big-Tech Bento Metrics Grid
 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
 BentoStatTile(
 label = "REAL WALL TIME",
@@ -429,12 +454,12 @@ modifier = Modifier.weight(1f)
 val qVal = if (report.questionsAttempted > 0) {
 "${report.questionsCorrect}/${report.questionsAttempted}"
 } else {
-"Concept"
+"Completed"
 }
 val qSub = if (report.questionsAttempted > 0) {
 "Avg ${report.avgQuestionSec}s/Q • ${report.starredCount}★"
 } else {
-"${report.stageLabel} Mode"
+"${report.stageLabel} Block"
 }
 BentoStatTile(
 label = "OUTPUT METRIC",
@@ -444,7 +469,6 @@ valueColor = accentColor,
 modifier = Modifier.weight(1f)
 )
 }
-// Clean Distracting Apps Strip
 Box(
 modifier = Modifier
 .fillMaxWidth()
@@ -453,13 +477,12 @@ modifier = Modifier
 .padding(horizontal = 12.dp, vertical = 8.dp)
 ) {
 Text(
-text = "External Apps: ${report.topDistractingApps}",
+text = "External Apps: $displayApps",
 color = if (report.focusLostCount == 0) ProTheme.SuccessGreen else ProTheme.WarningAmber,
 fontSize = 11.sp,
 fontWeight = FontWeight.Bold
 )
 }
-// Chronological Color-Coded Event Chips
 if (report.events.isNotEmpty()) {
 Text(
 text = "CHRONOLOGICAL TELEMETRY LOG",
@@ -479,7 +502,7 @@ modifier = Modifier
 .fillMaxWidth()
 .clip(RoundedCornerShape(9.dp))
 .background(ProTheme.CardElevated)
-.padding(horizontal = 10.dp, vertical = 7.dp),
+.padding(horizontal = 10.dp, vertical = 8.dp),
 verticalAlignment = Alignment.CenterVertically,
 horizontalArrangement = Arrangement.spacedBy(8.dp)
 ) {
@@ -487,13 +510,13 @@ Box(
 modifier = Modifier
 .clip(RoundedCornerShape(5.dp))
 .background(tagCol.copy(alpha = 0.18f))
-.padding(horizontal = 6.dp, vertical = 2.dp)
+.padding(horizontal = 6.dp, vertical = 3.dp)
 ) {
 Text(tagText, color = tagCol, fontSize = 9.sp, fontWeight = FontWeight.Black, softWrap = false)
 }
 Column(modifier = Modifier.weight(1f)) {
 Text(
-text = ev.detail,
+text = ev.detail.replace("Permission controller + ", "").replace("+ Permission controller", ""),
 color = ProTheme.TextPrimary,
 fontSize = 11.sp,
 fontWeight = FontWeight.SemiBold
@@ -513,9 +536,18 @@ confirmButton = {
 Button(
 onClick = onDismiss,
 colors = ButtonDefaults.buttonColors(containerColor = accentColor),
-modifier = Modifier.fillMaxWidth()
+shape = RoundedCornerShape(12.dp),
+modifier = Modifier.fillMaxWidth().height(46.dp)
 ) {
-Text("Continue Recovery Break (20m Active)", color = Color.Black, fontWeight = FontWeight.ExtraBold)
+Text(
+text = if (isBreakCurrentlyRunning) "Continue Break (20m Active)" else "Close Receipt",
+color = Color.Black,
+fontWeight = FontWeight.ExtraBold,
+fontSize = 14.sp,
+textAlign = TextAlign.Center,
+maxLines = 1,
+softWrap = false
+)
 }
 }
 )
