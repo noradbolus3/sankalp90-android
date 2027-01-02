@@ -1,5 +1,6 @@
 package com.sankalp90.app
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -13,13 +14,15 @@ enum class NudgeTrigger {
     SCREEN_LOCK_MID_SLOT,
     LONG_PAUSE,
     STAGE_GAP_PENDING,
-    DAILY_TARGET_IDLE
+    DAILY_TARGET_IDLE,
+    VICTORY_PRAISE,
+    PURE_MOTIVATION
 }
 
 object SmartNudgeEngine {
 
-    private const val CHANNEL_NUDGE = "sankalp90_live_coach_v7"
-    private const val PREFS_DECK = "sankalp90_nudge_deck_v6"
+    private const val CHANNEL_NUDGE = "sankalp90_live_coach_v8"
+    private const val PREFS_DECK = "sankalp90_nudge_deck_v8"
     private var lastNudgeEpochMs = 0L
 
     data class NudgeVars(
@@ -28,7 +31,12 @@ object SmartNudgeEngine {
         val missingStage: String,
         val minsLeft: Long,
         val examTitle: String,
-        val sheetTerm: String
+        val sheetTerm: String,
+        val todaySlots: Int,
+        val todayHours: String,
+        val oddRankCode: String,
+        val streakDays: Int,
+        val daysLeft: Long
     )
 
     private data class PunchTemplate(
@@ -57,18 +65,22 @@ object SmartNudgeEngine {
         val lang = storage.selectedLanguage
         val chapters = storage.getChapters(exam)
         val pendingQueueItem = storage.getTodayMissionQueue(exam).firstOrNull { !it.completed }
+        val todaySlots = storage.getTodaySlots()
+        val streak = storage.getCurrentStreak().coerceAtLeast(1)
+        val dLeft = storage.daysUntilExam()
 
-        // Priority: 1. Active running chapter -> 2. Pending Daily Target -> 3. Stage-Gap (<100% Mastered only!)
+        val masteredChap = chapters.firstOrNull { it.isFullyMastered } ?: chapters.firstOrNull { it.theoryDone }
         val gapChapter = chapters.firstOrNull { it.theoryDone && (!it.practiceDone || !it.pyqDone) }
             ?: chapters.firstOrNull { (it.practiceDone || it.pyqDone) && (!it.rev1Done || !it.rev2Done) }
             ?: chapters.firstOrNull { !it.isFullyMastered }
 
         val chosenChapter = when {
             !activeChapter.isNullOrBlank() -> activeChapter
+            trigger == NudgeTrigger.VICTORY_PRAISE && masteredChap != null -> masteredChap.chapter
             trigger == NudgeTrigger.DAILY_TARGET_IDLE && pendingQueueItem != null -> pendingQueueItem.chapterName
             gapChapter != null -> gapChapter.chapter
             pendingQueueItem != null -> pendingQueueItem.chapterName
-            else -> return // 100% syllabus mastered! Do not send pointless pending nags.
+            else -> chapters.firstOrNull()?.chapter ?: exam.title
         }
 
         val chosenSubject = when {
@@ -89,13 +101,24 @@ object SmartNudgeEngine {
             else -> "Final Revision-2"
         }
 
+        val oddNum = when {
+            todaySlots <= 1 -> 1
+            todaySlots % 2 == 1 -> todaySlots
+            else -> todaySlots - 1
+        }
+
         val vars = NudgeVars(
             chapter = chosenChapter.replace(Regex("^\\d+\\.\\s*"), ""),
             subject = chosenSubject,
             missingStage = missingStage,
             minsLeft = minsLeftInSlot.coerceAtLeast(1L),
             examTitle = exam.title,
-            sheetTerm = exam.answerSheetTerm()
+            sheetTerm = exam.answerSheetTerm(),
+            todaySlots = todaySlots,
+            todayHours = "%.1f".format(todaySlots * 1.5),
+            oddRankCode = "90$oddNum",
+            streakDays = streak,
+            daysLeft = dLeft
         )
 
         val (title, body) = drawNextUniqueCard(context, trigger, lang, vars)
@@ -128,16 +151,20 @@ object SmartNudgeEngine {
 
         val hr = LocalTime.now().hour
         val title = when (trigger) {
+            NudgeTrigger.VICTORY_PRAISE ->
+                "🏆 Salute Champion • Rank ${v.oddRankCode} (${v.todayHours}h Done!)"
+            NudgeTrigger.PURE_MOTIVATION ->
+                "💪 D-${v.daysLeft} Focus Fuel • ${v.examTitle}"
             NudgeTrigger.APP_SWITCH_MID_SLOT ->
                 if (hr in 0..4) "🦉 Late-Night Drift • ${v.minsLeft}m Left" else "⚡ ${v.chapter} Waiting • ${v.minsLeft}m Left"
             NudgeTrigger.SCREEN_LOCK_MID_SLOT ->
-                "🖤 Try Desk 3D Flip Clock • ${v.minsLeft}m Left"
+                "🖤 Desk 3D Flip Clock • ${v.minsLeft}m Left"
             NudgeTrigger.LONG_PAUSE ->
-                "⏸ Pause Getting Cold • ${v.chapter}"
+                "⏸ Flow Getting Cold • ${v.chapter}"
             NudgeTrigger.STAGE_GAP_PENDING ->
-                "🎯 Stage Incomplete: ${v.chapter}"
+                "🎯 Finish Strong: ${v.chapter}"
             NudgeTrigger.DAILY_TARGET_IDLE ->
-                "📋 Today's Target Pending • ${v.examTitle}"
+                "📋 Today's Mission Waiting • ${v.examTitle}"
         }
 
         val raw = when (lang) {
@@ -156,6 +183,11 @@ object SmartNudgeEngine {
             .replace("{MIN}", v.minsLeft.toString())
             .replace("{EX}", v.examTitle)
             .replace("{SH}", v.sheetTerm)
+            .replace("{SL}", v.todaySlots.toString())
+            .replace("{HR}", v.todayHours)
+            .replace("{RK}", v.oddRankCode)
+            .replace("{STR}", v.streakDays.toString())
+            .replace("{DD}", v.daysLeft.toString())
     }
 
     private fun sendHighPriorityNotif(context: Context, id: Int, title: String, body: String) {
@@ -164,13 +196,13 @@ object SmartNudgeEngine {
 
         val channel = NotificationChannel(
             CHANNEL_NUDGE,
-            "Sankalp90 Live Coach Alerts",
+            "Sankalp90 Coach: Praise, Fuel & Nudges",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Zomato-style live study nudges"
+            description = "Celebrations, motivation and smart study nudges"
             enableVibration(true)
-            vibrationPattern = longArrayOf(0, 250, 120, 250)
-            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            vibrationPattern = longArrayOf(0, 220, 100, 220)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         nm.createNotificationChannel(channel)
 
@@ -191,7 +223,6 @@ object SmartNudgeEngine {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
-            .setVibrate(longArrayOf(0, 250, 120, 250))
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()
@@ -200,11 +231,16 @@ object SmartNudgeEngine {
         nm.notify(uniqueBannerId, n)
     }
 
-    // 168 Distinct Non-Repeating Zomato/Blinkit Style Cards across 5 Triggers
+    // 232 Distinct Non-Repeating Cards: Victory Badhai + Deep Motivation + Witty Zomato Roasts!
     private val masterDeck: List<PunchTemplate> by lazy {
         val cards = mutableListOf<PunchTemplate>()
 
-        fun addExpanded(trigger: NudgeTrigger, prefix: String, base: List<Triple<String, String, String>>, variations: List<Triple<String, String, String>>) {
+        fun addExpanded(
+            trigger: NudgeTrigger,
+            prefix: String,
+            base: List<Triple<String, String, String>>,
+            variations: List<Triple<String, String, String>>
+        ) {
             variations.forEachIndexed { vIdx, tail ->
                 base.forEachIndexed { bIdx, core ->
                     cards.add(
@@ -220,38 +256,144 @@ object SmartNudgeEngine {
             }
         }
 
-        // 1. APP SWITCH MID-SLOT (12 x 3 = 36 Unique)
-        addExpanded(
-            trigger = NudgeTrigger.APP_SWITCH_MID_SLOT,
-            prefix = "SW",
-            base = listOf(
-                Triple(
-                    "Scrolling feeds builds thumb muscles, not {EX} ranks.",
-                    "Reels scroll karne se sirf anguthe ki muscle banti hai bhai, {EX} merit mein naam nahi aata.",
-                    "रील्स स्क्रॉल करने से सिर्फ़ अंगूठे की कसरत होती है भाई, {EX} मेरिट में नाम नहीं आता।"
-                ),
-                Triple(
-                    "Your {SH} has zero options for 'just checked one message'.",
-                    "{SH} mein 'bas 2 minute phone dekha tha' wala option nahi hota boss.",
-                    "{SH} में 'बस 2 मिनट फोन देखा था' वाला विकल्प नहीं होता बॉस।"
-                ),
-                Triple(
-                    "Somewhere your direct rival just solved 4 more questions while you switched out.",
-                    "Udhar Sharma ji ka ladka 4 aur sawal nipta gaya aur idhar tum dusre app ki gali mein mud gaye?",
-                    "उधर शर्मा जी का लड़का 4 और सवाल निपटा गया और इधर तुम दूसरे ऐप की गली में मुड़ गए?"
-                ),
-                Triple(
-                    "Missing cutoff by 1 mark resets 365 days; skipping 1 notification costs zero.",
-                    "Cutoff 1 number se rukti hai toh poora saal reset hota hai, aur yahan 1 notification ke liye flow tod diya?",
-                    "कटऑफ 1 नंबर से रुकती है तो पूरा साल रीसेट होता है, और यहाँ 1 नोटिफिकेशन के लिए फ्लो तोड़ दिया?"
-                ),
-                Triple(
-                    "Dekh raha hai Binod? Took a 90-min vow on {CH} and took a detour already!",
-                    "Dekh raha hai Binod... kaise 90-min ka Sankalp lekar beech raste dusra app khola ja raha hai!",
-                    "देख रहा है बिनोद... कैसे 90 मिनट का संकल्प लेकर बीच रास्ते दूसरा ऐप खोला जा रहा है!"
-                ),
-                Triple(
-                    "Cheap dopamine is free, a Government seat isn't.",
+// ==================== A. VICTORY PRAISE / BADHAI (8 x 4 = 32 Unique) ====================
+addExpanded(
+trigger = NudgeTrigger.VICTORY_PRAISE,
+prefix = "WIN",
+base = listOf(
+Triple(
+"{SL} pure slots ({HR}h) banked today—even Sharma ji would ask for your timetable right now!",
+"Aaj tumhara {RK} meter ({HR}h pure study) dekh kar Sharma ji ko bhi paseena aa jaye bhai!",
+"आज तुम्हारा {RK} मीटर ({HR} घंटे की शुद्ध पढ़ाई) देखकर शर्मा जी को भी पसीना आ जाए भाई!"
+),
+Triple(
+"Zero drama, pure execution: {SL} slots crushed and {STR}-day streak standing tall!",
+"Bina shor machaye {SL} slots ({HR}h) nipta diye aur {STR} din ki streak chattan jaisi khadi hai!",
+"बिना शोर मचाए {SL} स्लॉट ({HR} घंटे) निपटा दिए और {STR} दिन की स्ट्रीक चट्टान जैसी खड़ी है!"
+),
+Triple(
+"While 90% of the crowd only made plans today, you actually put {HR} hours into the bank.",
+"Jahan 90% bheed aaj sirf strategy video dekhti reh gayi, tumne {HR} ghante ki asli mehnat jeb mein daal li!",
+"जहाँ 90% भीड़ आज सिर्फ़ स्ट्रैटेजी वीडियो देखती रह गई, तुमने {HR} घंटे की असली मेहनत अपने नाम कर ली!"
+),
+Triple(
+"Respect! Sitting through {SL} deep 90-min blocks takes real top-1% temperament.",
+"Dil se salute hai dost! {SL} poore 90-min slots kursi tod kar baithna har kisi ke bas ki baat nahi hoti.",
+"दिल से सलाम है दोस्त! {SL} पूरे 90-मिनट के स्लॉट टिककर बैठना हर किसी के बस की बात नहीं होती।"
+),
+Triple(
+"Look at that {RK} badge glowing—this exact consistency is how Govt selection lists are written!",
+"Ye {RK} rank yun hi nahi chamak rahi—bilkul isi zidd se {EX} ki final PDF mein naam chhapta hai!",
+"यह {RK} रैंक यूँ ही नहीं चमक रही—बिल्कुल इसी ज़िद से {EX} की फाइनल मेरिट लिस्ट में नाम छपता है!"
+),
+Triple(
+"Your parents' quiet prayers and your {HR}h effort today are moving in the exact same direction.",
+"Ghar walon ka bharosa aur aaj ki tumhari {HR}h ki tapasya—dono ekdum sahi raste par ja rahe hain!",
+"घर वालों का भरोसा और आज की तुम्हारी {HR} घंटे की तपस्या—दोनों एकदम सही रास्ते पर जा रहे हैं!"
+),
+Triple(
+"Quiet flex: {CH} progress + Rank {RK} locked. Sleep like a warrior tonight!",
+"Asli flex Reels par nahi, tumhare Sankalp90 ledger mein dikh raha hai—{HR}h pure focus complete!",
+"असली रुतबा बातों में नहीं, तुम्हारे आज के {HR} घंटे के प्योर फोकस रिकॉर्ड में चमक रहा है!"
+),
+Triple(
+"{STR} days of unbroken discipline! Compounding is now working in your favour for {EX}.",
+"Lagatar {STR} din ka anushasan! Ab tumhari mehnat par compound interest lagna shuru ho chuka hai.",
+"लगातार {STR} दिन का अनुशासन! अब तुम्हारी मेहनत सीधा रैंक में बदलना शुरू हो चुकी है।"
+)
+),
+variations = listOf(
+Triple("Proud of this grind!", "Garv hai tumhari is rafaatar par!", "गर्व है तुम्हारी इस रफ़्तार पर!"),
+Triple("Keep that crown steady tomorrow too.", "Bas yahi aag kal bhi zinda rakhna!", "बस यही आग कल भी ज़िंदा रखना!"),
+Triple("Review your ★ Vault for 10m & rest well.", "Raat ko 10 min ★ Vault dekhna aur sukoon se sona!", "रात को 10 मिनट ★ Vault देखना और सुकून की नींद लेना!"),
+Triple("Top-tier {EX} energy right here!", "Yahi hai asli {EX} topper walaandaaz!", "यही है असली {EX} टॉपर वाला अंदाज़!")
+)
+)
+// ==================== B. PURE MOTIVATION / BROTHERHOOD FUEL (8 x 4 = 32 Unique) ====================
+addExpanded(
+trigger = NudgeTrigger.PURE_MOTIVATION,
+prefix = "MOT",
+base = listOf(
+Triple(
+"Selections aren't won by studying 16h once a month—they're won by showing up for your next 90m slot today.",
+"Selection kisi ek din 16 ghante padhne se nahi hota mere bhai—roz imandari se apne 90m slots nibhane se hota hai.",
+"सिलेक्शन किसी एक दिन 16 घंटे पढ़ने से नहीं होता मेरे भाई—रोज़ ईमानदारी से अपने 90m स्लॉट निभाने से होता है।"
+),
+Triple(
+"D-{DD} left: Every tough MCQ you wrestle with in {CH} today is one less panic moment in the {EX} hall.",
+"D-{DD} bache hain: Aaj {CH} ke jis kathin sawal se bhidoge, exam hall mein wahi sawal tumhari muskurahat banega!",
+"सिर्फ़ {DD} दिन बाकी हैं: आज {CH} के जिस कठिन सवाल से भिड़ोगे, एग्ज़ाम हॉल में वही सवाल तुम्हारी ताकत बनेगा!"
+),
+Triple(
+"Don't look at the whole syllabus mountain—just conquer one honest 90-minute brick on {CH} right now.",
+"Poore syllabus ka pahad dekh kar mat ghabrao dost—abhi sirf {CH} ki ek 90-minute ki eent pakki rakho!",
+"पूरे सिलेबस का पहाड़ देखकर मत घबराओ दोस्त—अभी सिर्फ़ {CH} का एक 90-मिनट का स्लॉट पक्का करो!"
+),
+Triple(
+"Imagine the day the {EX} final PDF opens, Ctrl+F hits your Roll Number, and the whole house erupts!",
+"Bas us ek pal ko yaad karo jab {EX} ki final PDF khulegi, tumhara Roll Number dikhega aur ghar mein mithai bategi!",
+"बस उस एक पल को याद करो जब {EX} का रिज़ल्ट खुलेगा, तुम्हारा रोल नंबर चमकेगा और माँ-पापा की आँखें खुशी से भर जाएंगी!"
+),
+Triple(
+"Average days build extraordinary ranks when you refuse to skip even a single 901.",
+"Jis din mann na kare, us din bhi kam se kam 901–903 kheench lena—yahi zidd average ko topper banati hai!",
+"जिस दिन मन न करे, उस दिन भी कम से कम 901–903 खींच लेना—यही ज़िद एक साधारण छात्र को टॉपर बनाती है!"
+),
+Triple(
+"Hard chapters like {CH} are filters designed to eliminate quitters and reward fighters like you.",
+"{CH} jaise tough chapters bheed chhaantne ke liye hote hain bhai—tum bheed nahi, fighter ho!",
+"{CH} जैसे कठिन चैप्टर भीड़ छाँटने के लिए होते हैं भाई—और तुम भीड़ नहीं, फाइटर हो!"
+),
+Triple(
+"No fancy gadgets needed—just your book, black coffee/water, and one focused 90-minute Sankalp.",
+"Kisi jadoo ki zaroorat nahi hai—bas kitaab kholo, 90m timer lock karo aur duniya bhool jao!",
+"किसी जादू की ज़रूरत नहीं है—बस अपनी किताब खोलो, 90m टाइमर लॉक करो और जुट जाओ!"
+),
+Triple(
+"One year of quiet discipline inside your room buys forty years of respect outside it.",
+"Kamre ke andar ki kuch mahino ki khamosh mehnat bahar 40 saal ka sarkari rutba aur sukoon deti hai!",
+"कमरे के अंदर की कुछ महीनों की खामोश मेहनत बाहर 40 साल का सम्मान और सुकून देती है!"
+)
+),
+variations = listOf(
+Triple("Let's lock the next 90m together!", "Chalo agla 90m slot shuru karte hain!", "चलो अगला 90m स्लॉट पूरे दम से शुरू करते हैं!"),
+Triple("You've got this—tap Start when ready.", "Tum kar loge bhai—bas shuruwat karo!", "तुम पक्का कर लोगे भाई—बस शुरुआत करो!"),
+Triple("One clean block on {CH} changes the whole day.", "{CH} ka ek clean slot poore din ka confidence badal dega!", "{CH} का एक क्लीन स्लॉट पूरे दिन का आत्मविश्वास बदल देगा!"),
+Triple("Back yourself 100% today.", "Khud par bharosa rakho aur bhid jao!", "खुद पर पूरा भरोसा रखो और भिड़ जाओ!")
+)
+)
+// ==================== C. APP SWITCH MID-SLOT ROAST (12 x 3 = 36 Unique) ====================
+addExpanded(
+trigger = NudgeTrigger.APP_SWITCH_MID_SLOT,
+prefix = "SW",
+base = listOf(
+Triple(
+"Scrolling feeds builds thumb muscles, not {EX} ranks.",
+"Reels scroll karne se sirf anguthe ki muscle banti hai bhai, {EX} merit mein naam nahi aata.",
+"रील्स स्क्रॉल करने से सिर्फ़ अंगूठे की कसरत होती है भाई, {EX} मेरिट में नाम नहीं आता।"
+),
+Triple(
+"Your {SH} has zero options for 'just checked one message'.",
+"{SH} mein 'bas 2 minute phone dekha tha' wala option nahi hota boss.",
+"{SH} में 'बस 2 मिनट फोन देखा था' वाला विकल्प नहीं होता बॉस।"
+),
+Triple(
+"Somewhere your direct rival just solved 4 more questions while you switched out.",
+"Udhar Sharma ji ka ladka 4 aur sawal nipta gaya aur idhar tum dusre app ki gali mein mud gaye?",
+"उधर शर्मा जी का लड़का 4 और सवाल निपटा गया और इधर तुम दूसरे ऐप की गली में मुड़ गए?"
+),
+Triple(
+"Missing cutoff by 1 mark resets 365 days; skipping 1 notification costs zero.",
+"Cutoff 1 number se rukti hai toh poora saal reset hota hai, aur yahan 1 notification ke liye flow tod diya?",
+"कटऑफ 1 नंबर से रुकती है तो पूरा साल रीसेट होता है, और यहाँ 1 नोटिफिकेशन के लिए फ्लो तोड़ दिया?"
+),
+Triple(
+"Dekh raha hai Binod? Took a 90-min vow on {CH} and took a detour already!",
+"Dekh raha hai Binod... kaise 90-min ka Sankalp lekar beech raste dusra app khola ja raha hai!",
+"देख रहा है बिनोद... कैसे 90 मिनट का संकल्प लेकर बीच रास्ते दूसरा ऐप खोला जा रहा है!"
+),
+Triple(
+"Cheap dopamine is free, a Government seat isn't.",
 "Sasta dopamine free milta hai dost, par Govt seat ke liye kursi garm rakhni padti hai.",
 "सस्ता डोपामिन फ्री मिलता है दोस्त, पर सरकारी सीट के लिए कुर्सी पर टिकना पड़ता है।"
 ),
@@ -277,7 +419,7 @@ Triple(
 ),
 Triple(
 "That app has crores of daily users; your target post has tiny vacancies.",
-"Us app par croreon log baithe hain, par {EX} mein selection wali kकुर्सी ginti ki hai!",
+"Us app par croreon log baithe hain, par {EX} mein selection wali kursi ginti ki hai!",
 "उस ऐप पर करोड़ों लोग बैठे हैं, पर {EX} में सिलेक्शन वाली कुर्सी गिनती की है!"
 ),
 Triple(
@@ -289,10 +431,10 @@ Triple(
 variations = listOf(
 Triple("{CH} still has {MIN}m left!", "{CH} mein abhi {MIN}m bache hain—wapas aao!", "{CH} में अभी {MIN} मिनट बाकी हैं—वापस आओ!"),
 Triple("Lock back into {CH} ({MIN}m to go).", "Seedha {CH} par lauto, sirf {MIN}m ki baat hai!", "सीधा {CH} पर लौटो, सिर्फ़ {MIN} मिनट की बात है!"),
-Triple("Protect your X-Ray Seriousness % ({MIN}m left).", "Apna X-Ray Seriousness % gira rahe ho—{MIN}m bache hain!", "अपना X-Ray Seriousness % मत गिराओ—{MIN} मिनट बाकी हैं!")
+Triple("Protect your Focus % ({MIN}m left).", "Apna Focus % mat girao—{MIN}m bache hain!", "अपना Focus % मत गिराओ—{MIN} मिनट बाकी हैं!")
 )
 )
-// 2. STAGE GAP: THEORY DONE -> PYQ / PRACTICE / REV PENDING (12 x 4 = 48 Unique)
+// ==================== D. STAGE GAP: THEORY DONE -> PYQ / REV PENDING (12 x 4 = 48 Unique) ====================
 addExpanded(
 trigger = NudgeTrigger.STAGE_GAP_PENDING,
 prefix = "GAP",
@@ -308,7 +450,7 @@ Triple(
 "{CH} के सुंदर नोट्स तो सजा लिए बॉस, पर एग्ज़ामिनर राइटिंग देखकर नंबर नहीं देता!"
 ),
 Triple(
-"'I understood the lecture' is the #1 scam in {EX} prep until you clear {ST} in {CH}.",
+"'I understood the lecture' is the #1 illusion in {EX} prep until you clear {ST} in {CH}.",
 "Lecture dekh kar 'sab samajh aa gaya' duniya ka sabse bada bharam hai jab tak {CH} ke sawal na hilein!",
 "लेक्चर देखकर 'सब समझ आ गया' दुनिया का सबसे बड़ा भ्रम है जब तक {CH} के सवाल खुद न बनें!"
 ),
@@ -328,7 +470,7 @@ Triple(
 "दिमाग़ है भाई, Google Drive नहीं जो एक बार {CH} पढ़ा तो हमेशा सेव रहेगा!"
 ),
 Triple(
-"Half-cooked chai and half-finished {CH} both ruin the mood.",
+"Half-cooked chai and half-finished {CH} both ruin the effort.",
 "Adh-paki chai aur adhura chhoda hua {CH} dono mehnat kharab karte hain.",
 "अधपकी चाय और अधूरा छोड़ा हुआ {CH} दोनों मेहनत खराब करते हैं।"
 ),
@@ -354,6 +496,7 @@ Triple(
 ),
 Triple(
 "Rulebooks don't win matches—net practice does. {CH} needs {ST}!",
+
 "Sirf cricket ke niyam padhne se century nahi lagti bhai, pitch par {CH} ke sawal khelne padte hain!",
 "सिर्फ़ क्रिकेट के नियम पढ़ने से शतक नहीं लगता भाई, पिच पर {CH} के सवाल खेलने पड़ते हैं!"
 )
@@ -361,11 +504,11 @@ Triple(
 variations = listOf(
 Triple("Lock a 90m {ST} slot today!", "Aaj hi iska {ST} slot laga kar hisaab barabar karo!", "आज ही इसका {ST} स्लॉट लगाकर हिसाब बराबर करो!"),
 Triple("Queue {ST} into Today's Mission now.", "Iska {ST} abhi Today's Mission mein add karo!", "इसका {ST} अभी आज के टारगेट में जोड़ो!"),
-Triple("Seal {CH} with 1 ruthless {ST} block.", "Ek 90m {ST} block maro aur {CH} par pakka taala lagao!", "एक 90m {ST} ब्लॉक मारो और {CH} पर पक्का ताला लगाओ!"),
-Triple("Don't leave free marks on the table—start {ST}.", "Muft ke number mat chhodo—{ST} nipta do!", "मुफ़्त के नंबर मत छोड़ो—{ST} निपटा दो!")
+Triple("Seal {CH} with 1 solid {ST} block.", "Ek 90m {ST} block maro aur {CH} par pakka taala lagao!", "एक 90m {ST} ब्लॉक मारो और {CH} पर पक्का ताला लगाओ!"),
+Triple("Turn that Theory into real marks—start {ST}.", "Padhi hui Theory ko numberon mein badlo—{ST} niptao!", "पढ़ी हुई थ्योरी को पक्के नंबरों में बदलो—{ST} निपटाओ!")
 )
 )
-// 3. SCREEN LOCK MID-SLOT (7 x 4 = 28 Unique)
+// ==================== E. SCREEN LOCK, LONG PAUSE & DAILY TARGET IDLE (84 Unique) ====================
 addExpanded(
 trigger = NudgeTrigger.SCREEN_LOCK_MID_SLOT,
 prefix = "LCK",
@@ -377,7 +520,7 @@ Triple(
 ),
 Triple(
 "In the real {EX} center, the timer never hides in your pocket.",
-"Asli {EX} center mein ghadi jeb mein band nahi hoti boss—sir ke upar tick-tick karti hai!",
+"Asli {EX} center mein ghadi jeb mein band nahi hoti boss—samne tick-tick karti hai!",
 "असली {EX} सेंटर में घड़ी जेब में बंद नहीं होती बॉस—सामने टिक-टिक करती है!"
 ),
 Triple(
@@ -386,34 +529,33 @@ Triple(
 "1 रील देखने में जितनी बैटरी जाती है उससे कम में 90m ब्लैक Flip Clock चल जाता है!"
 ),
 Triple(
-"Chargers cost ₹300, a slow solving habit costs an entire attempt.",
-"Charger toh dukaan par mil jata hai dost, gaya hua attempt wapas nahi milta!",
-"चार्जर तो दुकान पर मिल जाता है दोस्त, गया हुआ अटेम्प्ट वापस नहीं मिलता!"
-),
-Triple(
 "Out-of-sight clock turns a 60-second MCQ into a 4-minute daydream.",
 "Ghadi aankhon ke samne na ho toh 1 minute ka sawal kab 4 minute kha jata hai pata hi nahi chalta!",
 "घड़ी आँखों के सामने न हो तो 1 मिनट का सवाल कब 4 मिनट खा जाता है पता ही नहीं चलता!"
 ),
 Triple(
 "Your {CH} timer is running rock-solid in background ({MIN}m left).",
-"Chinta mat karo timer ruka nahi hai ({MIN}m left), par table par Flip Clock rakhne ka rutba alag hai!",
-"चिंता मत करो टाइमर रुका नहीं है ({MIN}m बाकी), पर मेज पर Flip Clock रखने का अनुशासन अलग है!"
+"Timer ruka nahi hai ({MIN}m left), par table par Flip Clock rakh kar padhne ka rutba alag hai!",
+"टाइमर रुका नहीं है ({MIN}m बाकी), पर मेज पर Flip Clock रखकर पढ़ने का अनुशासन अलग है!"
 ),
 Triple(
 "Serious aspirants trust deep study hours more than battery icons.",
 "Asli aspirant battery % bachane par nahi, {CH} ki speed banane par bharosa rakhte hain!",
 "असली एस्पिरेंट बैटरी बचाने पर नहीं, {CH} की रफ़्तार बनाने पर भरोसा रखते हैं!"
+),
+Triple(
+"Chargers are replaceable, exam-hall speed habits are priceless.",
+"Charger toh har kamre mein mil jayega dost, exam wali tezi samne ghadi rakhne se aati hai!",
+"चार्जर तो हर कमरे में मिल जाएगा दोस्त, एग्ज़ाम वाली तेज़ी सामने घड़ी रखने से आती है!"
 )
 ),
 variations = listOf(
-Triple("Tap to switch to AMOLED Flip Clock!", "Tap karo aur Black 3D Flip Clock desk par sajाओ!", "टैप करो और Black 3D Flip Clock मेज पर लगाओ!"),
-Triple("{MIN}m left on {CH}—go Landscape Mode.", "{CH} mein {MIN}m bache hain—Landscape Clock on rakho!", "{CH} में {MIN}m बाकी हैं—Landscape Clock ऑन रखो!"),
-Triple("Train with the live clock on your desk.", "Samne chalti ghadi ke saath speed train karo!", "सामने चलती घड़ी के साथ अपनी स्पीड ट्रेन करो!"),
-Triple("Zero glare, pure OLED black—keep it open.", "Zero roshni, poora dark OLED—khula rakho!", "आँखों पर ज़ीरो ज़ोर, पूरा ब्लैक क्लॉक—खुला रखो!")
+Triple("Tap for AMOLED Flip Clock!", "Tap karo aur Black 3D Flip Clock desk par rakho!", "टैप करो और Black 3D Flip Clock मेज पर लगाओ!"),
+Triple("{MIN}m left on {CH}—go Landscape Mode.", "{CH} mein {MIN}m bache hain—Landscape Clock kholo!", "{CH} में {MIN}m बाकी हैं—Landscape Clock खोलो!"),
+Triple("Train with the live clock on your desk.", "Samne chalti ghadi ke saath speed banao!", "सामने चलती घड़ी के साथ अपनी स्पीड बनाओ!"),
+Triple("Zero glare, pure OLED black.", "Zero glare, poora black OLED—khula rakho!", "आँखों पर ज़ीरो ज़ोर, पूरा ब्लैक क्लॉक—खुला रखो!")
 )
 )
-// 4. LONG PAUSE (7 x 4 = 28 Unique)
 addExpanded(
 trigger = NudgeTrigger.LONG_PAUSE,
 prefix = "PAU",
@@ -430,8 +572,8 @@ Triple(
 ),
 Triple(
 "The {EX} exam hall doesn't offer a Pause button when you feel sleepy.",
-"Asli {EX} hall mein 'Thak gaya hoon, 20 min pause kar do' wala button nahi milta bhai!",
-"असली {EX} हॉल में 'थक गया हूँ, 20 मिनट पॉज़ कर दो' वाला बटन नहीं मिलता भाई!"
+"Asli {EX} hall mein '20 min pause kar do' wala button nahi milta bhai!",
+"असली {EX} हॉल में '20 मिनट पॉज़ कर दो' वाला बटन नहीं मिलता भाई!"
 ),
 Triple(
 "A 2-minute water break turning into a Five-Year Plan?",
@@ -440,73 +582,72 @@ Triple(
 ),
 Triple(
 "A paused timer is just procrastination wearing an aspirant ID card.",
-"Timer pause par chhod kar khud ko 'padhai chal rahi hai' bolna band karo dost!",
-"टाइमर पॉज़ पर छोड़कर खुद को 'पढ़ाई चल रही है' बोलना बंद करो दोस्त!"
+"Timer pause par chhod kar khud ko 'padhai chal rahi hai' mat bolo dost!",
+"टाइमर पॉज़ पर छोड़कर खुद को 'पढ़ाई चल रही है' मत बोलो दोस्त!"
 ),
 Triple(
-"Focus X-Ray is counting every leaked pause minute right now.",
-"Bhoolo mat—slot khatm hote hi X-Ray card par har pause ka kachcha-chittha khulega!",
-"भूलो मत—स्लॉट खत्म होते ही X-Ray कार्ड पर हर पॉज़ का कच्चा-चिट्ठा खुलेगा!"
+"Session Receipt is counting every leaked pause minute right now.",
+"Slot khatm hote hi Performance Receipt par har pause ka hisaab aayega!",
+"स्लॉट खत्म होते ही Performance Receipt पर हर पॉज़ का हिसाब आएगा!"
 ),
 Triple(
-"It takes 20 mins to enter deep work and 1 lazy pause to wreck it.",
-"Flow banne mein 20 minute lagte hain aur todne mein bas ek aalsi pause!",
-"फ्लो बनने में 20 मिनट लगते हैं और तोड़ने में बस एक आलसी पॉज़!"
+"It takes 20 mins to enter deep work and 1 long pause to break it.",
+"Flow banne mein 20 minute lagte hain aur todne mein ek lamba pause!",
+"फ्लो बनने में 20 मिनट लगते हैं और तोड़ने में एक लंबा पॉज़!"
 )
 ),
 variations = listOf(
 Triple("Hit Resume—{MIN}m left in {CH}!", "Turant Resume dabao, {CH} mein {MIN}m bache hain!", "तुरंत Resume दबाओ, {CH} में {MIN}m बाकी हैं!"),
-Triple("Resume now or end the slot honestly.", "Ya toh mard ban ke Resume maro ya slot band karo!", "या तो तुरंत Resume दबाओ या ईमानदारी से स्लॉट बंद करो!"),
-Triple("Finish {CH} strong!", "Wapas aao aur {CH} ko khatm karke hi utho!", "वापस आओ और {CH} को खत्म करके ही उठो!"),
-Triple("Rescue your Seriousness % now.", "Apna Seriousness % bacha lo—wapas seat par baitho!", "अपना Seriousness % बचा लो—वापस सीट पर बैठो!")
+Triple("Resume now or close the slot cleanly.", "Ya toh Resume maro ya slot imandari se band karo!", "या तो तुरंत Resume दबाओ या ईमानदारी से स्लॉट बंद करो!"),
+Triple("Finish {CH} strong!", "Wapas aao aur {CH} khatm karke hi utho!", "वापस आओ और {CH} खत्म करके ही उठो!"),
+Triple("Protect your Focus % now.", "Apna Focus % bacha lo—wapas seat par baitho!", "अपना Focus % बचा लो—वापस सीट पर बैठो!")
 )
 )
-// 5. DAILY TARGET IDLE / UNFINISHED QUEUE (7 x 4 = 28 Unique)
 addExpanded(
 trigger = NudgeTrigger.DAILY_TARGET_IDLE,
 prefix = "TGT",
 base = listOf(
 Triple(
 "You added {CH} ({ST}) to Today's Mission with topper-level confidence.",
-"Subah bade josh mein {CH} ({ST}) ko Today's Target mein sajaya tha bhai...",
+"Subah bade josh mein {CH} ({ST}) ko Today's Queue mein sajaya tha bhai...",
 "सुबह बड़े जोश में {CH} ({ST}) को आज के टारगेट में सजाया था भाई..."
 ),
 Triple(
 "Planning timetables burns 0 calories and scores 0 marks in {EX}.",
-"Sirf target banane se selection hota toh har diary kharidne wala topper hota!",
-"सिर्फ़ टारगेट बनाने से सिलेक्शन होता तो हर डायरी खरीदने वाला टॉपर होता!"
+"Sirf target sajane se selection hota toh har diary kharidne wala topper hota!",
+"सिर्फ़ टारगेट सजाने से सिलेक्शन होता तो हर डायरी खरीदने वाला टॉपर होता!"
 ),
 Triple(
-"Your Smart Queue already loaded {CH} ({ST})—zero decision fatigue left.",
-"Ab sochna kya hai? Smart Queue mein {CH} ({ST}) pehle se taiyar khada hai!",
-"अब सोचना क्या है? Smart Queue में {CH} ({ST}) पहले से तैयार खड़ा है!"
+"Your Smart Queue already loaded {CH} ({ST})—zero thinking needed.",
+"Sochna kuch hai hi nahi—Smart Queue mein {CH} ({ST}) pehle se taiyar khada hai!",
+"सोचना कुछ है ही नहीं—Smart Queue में {CH} ({ST}) पहले से तैयार खड़ा है!"
 ),
 Triple(
-"Pushing {CH} to tomorrow turns a small task into a scary backlog mountain.",
+"Pushing {CH} to tomorrow turns a small task into a backlog mountain.",
 "Aaj ka {CH} kal par mat dhakelo dost—kal ka backlog badh kar pahad ban jayega!",
 "आज का {CH} कल पर मत धकेलो दोस्त—कल का बैकलॉग बढ़कर पहाड़ बन जाएगा!"
 ),
 Triple(
-"90 minutes from now, you'll either own +1 slot on {CH} or +90m of guilt.",
-"Ab se 90 minute baad ya toh {CH} ka 1 slot jeb mein hoga ya phir pachtawa!",
-"अब से 90 मिनट बाद या तो {CH} का 1 स्लॉट जेब में होगा या फिर पछतावा!"
+"90 minutes from now, you'll either own +1 slot on {CH} or +90m of regret.",
+"Ab se 90 minute baad ya toh {CH} ka 1 slot jeb mein hoga ya phir afsos!",
+"अब से 90 मिनट बाद या तो {CH} का 1 स्लॉट जेब में होगा या फिर अफ़सोस!"
 ),
 Triple(
-"Dreams are Govt-seat big; don't let today's execution meter sit idle.",
+"Dreams are Govt-seat big; don't let today's execution meter sit empty.",
 "Sapne Govt seat aur rutbe ke hain toh aaj ki Queue khali kaise baithi hai?",
 "सपने सरकारी सीट के हैं तो आज की Queue खाली कैसे बैठी है?"
 ),
 Triple(
 "Keep the promise you made to yourself when building today's queue!",
-"Khud se kiya hua aaj ka target mat todo mere bhai—{CH} bula raha hai!",
+"Khud se kiya hua aaj ka wada mat todo mere bhai—{CH} bula raha hai!",
 "खुद से किया हुआ आज का वादा मत तोड़ो मेरे भाई—{CH} बुला रहा है!"
 )
 ),
 variations = listOf(
-Triple("Tap Start 90m right now!", "Woh khud solve nahi hoga—abhi Play dabao!", "वो खुद सॉल्व नहीं होगा—अभी Play दबाओ!"),
-Triple("Knock out {CH} before dinner.", "Bina soche 1 slot lock karo aur nipta do!", "बिना सोचे 1 स्लॉट लॉक करो और निपटा दो!"),
-Triple("Turn your plan into real AIR points.", "Plan ko asli rank mein badalne ka time aa gaya hai!", "प्लान को असली रैंक में बदलने का वक्त आ गया है!"),
-Triple("Launch your queued slot now!", "Seedha app kholo aur queued slot launch karo!", "सीधा ऐप खोलो और अगला स्लॉट लॉन्च करो!")
+Triple("Tap Launch right now!", "Woh khud solve nahi hoga—abhi Launch dabao!", "वो खुद सॉल्व नहीं होगा—अभी Launch दबाओ!"),
+Triple("Knock out {CH} next.", "Bina soche 1 slot lock karo aur nipta do!", "बिना सोचे 1 स्लॉट लॉक करो और निपटा दो!"),
+Triple("Turn your plan into real AIR points.", "Plan ko asli rank mein badalne ka waqt aa gaya hai!", "प्लान को असली रैंक में बदलने का वक्त आ गया है!"),
+Triple("Start your queued slot now!", "App kholo aur queued slot launch karo!", "ऐप खोलो और अगला स्लॉट लॉन्च करो!")
 )
 )
 cards
